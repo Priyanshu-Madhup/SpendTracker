@@ -15,7 +15,12 @@ const out = process.argv[2] || "shots";
     for (let i = 0; i < 6; i++) list.push({ key: "s" + i, time: now - i * day * 30 - day, amt: 30000, out: false, own: false, who: "Salary", bank: "HDFC", acct: "1111", balance: -1, copies: 1 });
     list.push({ key: "t", time: now - 3 * day, amt: 5000, out: true, own: true, who: "Self", bank: "HDFC", acct: "1111", toBank: "SBI", toAcct: "2222", balance: -1, copies: 2 });
     let state = JSON.stringify({ budget: 20000, catBudget: { Food: 3000, Shopping: 2500 }, goals: [{ name: "New laptop", target: 90000, saved: 34000 }], light: location.hash === "#light" });
-    window.Native = { load: () => state, save: s => (state = s), transactions: () => JSON.stringify(list), canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p) => setTimeout(() => window.aiDone(p, 200, JSON.stringify({ answer: "Food was your largest category this month." })), 100) };
+    window.Native = { load: () => state, save: s => (state = s), transactions: () => JSON.stringify(list), canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
+      const b = JSON.parse(body);
+      if (!b.rounds.length) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
+      const top = b.rounds[0].results[0].rows[0];
+      window.aiDone(p, 200, JSON.stringify({ answer: `Your highest single expense was ₹${top.amount} to ${top.payee}.` }));
+    }, 100) };
   });
   const url = "file://" + path.resolve(__dirname, "../assets/index.html");
   await page.goto(url);

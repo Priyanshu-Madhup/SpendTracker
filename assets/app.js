@@ -184,11 +184,18 @@ function countUp() {
 }
 
 /* ---------- Finny ---------- */
+/* The model asks for data with queries; they run here and only their results are sent back. */
+function sendJob() {
+  const { question, earlier, rounds } = ai.job;
+  const today = new Date();
+  N.ai("/ask", JSON.stringify({ question, rounds, final: rounds.length >= 3,
+    db: { today: today.toDateString(), thisMonth: L.db([{ time: +today, amt: 0, who: "", bank: "Cash" }]).transactions[0].month, earlierChat: earlier, tables: L.SCHEMA } }));
+}
 function drawChat() {
   const starters = ["Review this month", "Where can I save?", "What changed from last month?"];
   const typed = $("question")?.value || "";
   $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><div><h1>Ask Finny</h1><small>Your expense assistant</small></div></header>
-    <div id="log"><div class="msg">Hi, I'm Finny. Ask me anything about your spending. I see your totals and recent payments, with payee names.</div>
+    <div id="log"><div class="msg">Hi, I'm Finny. Ask me anything about your spending. I look up what I need on your phone, and only those results go to the AI model.</div>
       ${ai.log.map(m => `<div class="msg ${m.me ? "me" : ""}">${esc(m.text)}</div>`).join("")}${ai.busy ? '<div class="msg typing"><i></i><i></i><i></i></div>' : ""}</div>
     <div class="composer"><div class="chips">${starters.map(q => `<button class="chip" data-act="ask" data-q="${q}">${q}</button>`).join("")}<button class="chip" data-act="sortAi">Sort "Other" payees</button></div>
       <div class="send"><input id="question" placeholder="Message Finny" maxlength="300" value="${esc(typed)}"><button class="round solid" data-act="ask" aria-label="Send">↑</button></div></div>`;
@@ -301,12 +308,14 @@ const actions = {
   ask(d) {
     const q = d.q || val("question");
     if (!q || ai.busy) return;
+    if (!d.q && $("question")) $("question").value = "";
     pair();
-    const earlier = ai.log.slice(-6).map(m => [m.me ? "user" : "Finny", m.text.slice(0, 600)]);
+    const earlier = ai.log.slice(-6).map(m => [m.me ? "user" : "Finny", m.text.slice(0, 500)]);
     ai.log.push({ me: true, text: q });
     ai.busy = true;
     drawChat();
-    N.ai("/ask", JSON.stringify({ question: q, data: { earlierChat: earlier, ...L.digest(tx, Date.now(), state.budget) } }));
+    ai.job = { question: q, earlier, rounds: [], data: L.db(tx, state.budget, state.catBudget) };
+    sendJob();
   },
   sortAi() {
     if (ai.busy) return;
@@ -342,10 +351,15 @@ window.reload = () => { refresh(); render(false); };
 window.aiDone = (path, status, json) => {
   let r = {};
   try { r = JSON.parse(json); } catch (e) { /* not from our service */ }
+  if (path === "/ask" && status === 200 && Array.isArray(r.queries) && ai.job && ai.job.rounds.length < 3) {
+    const queries = r.queries.slice(0, 4);
+    ai.job.rounds.push({ queries, results: queries.map(q => L.query(ai.job.data, q)) });
+    return sendJob();
+  }
   ai.busy = false;
   const say = text => ai.log.push({ me: false, text });
   if (status !== 200) say(r.error || "Could not reach the AI service");
-  else if (path === "/ask") say(String(r.answer || "No answer"));
+  else if (path === "/ask") say(String(r.answer || "I could not work that out. Try asking it another way."));
   else {
     let n = 0;
     for (const [who, cat] of Object.entries(r.categories || {})) if (L.NAMES.includes(cat) && cat !== "Other") { state.rules[who.toLowerCase()] = cat; n++; }

@@ -112,15 +112,91 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }).join(","))).join("\n");
 
-  /* What an AI question sends: totals and recent entries, with no account or reference numbers. */
-  function digest(tx, now, budget) {
-    const k = monthKey(now), clean = s => String(s).replace(/\S+@\S+/g, "#").replace(/\d{5,}/g, "#").slice(0, 40);
+  /* ---------- Finny's database: built on the phone from the local records, queried by the model ---------- */
+  const SCHEMA = {
+    transactions: {
+      about: "One row per payment or receipt, newest first. Spending is type='expense'. Money moved between the user's own accounts is type='transfer' and is neither spending nor income.",
+      fields: { date: "YYYY-MM-DD", time: "HH:MM", month: "YYYY-MM", weekday: "Monday..Sunday", amount: "rupees, always positive", type: "expense | income | transfer", payee: "who was paid, or who paid", category: CATEGORIES_HINT(), bank: "official bank name, or Cash", to_bank: "receiving bank of a transfer", note: "the user's note" },
+    },
+    accounts: { about: "One row per bank account.", fields: { bank: "official bank name", money_in: "all time", money_out: "all time", balance: "last balance an alert stated, or null", balance_date: "YYYY-MM-DD or null" } },
+    subscriptions: { about: "Payments that repeat monthly.", fields: { payee: "", amount: "rupees", next_expected: "YYYY-MM-DD" } },
+    budgets: { about: "Monthly limits the user set. category 'ALL' is the limit for everything.", fields: { category: "", monthly_limit: "rupees" } },
+  };
+  function CATEGORIES_HINT() { return "Food | Groceries | Transport | Shopping | Bills | Entertainment | Health | Education | Software | Cash | Income | Other"; }
+
+  const pad = n => String(n).padStart(2, "0");
+  const ymd = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  /* No UPI IDs, phone, account or reference numbers leave the phone. */
+  const clean = s => String(s || "").replace(/\S+@\S+/g, "#").replace(/\d{5,}/g, "#").slice(0, 40);
+
+  function db(tx, budget, catBudget) {
     return {
-      today: new Date(now).toDateString(), monthlyBudget: budget || null,
-      months: trend(tx, k, 6, now).map(m => ({ month: new Date(Math.floor(m.key / 12), m.key % 12, 15).toISOString().slice(0, 7), spent: Math.round(m.spent), income: Math.round(m.income), byCategory: Object.fromEntries(month(tx, m.key, now).cats.map(([c, v]) => [c, Math.round(v)])) })),
-      recent: tx.slice(0, 80).map(t => [new Date(t.time).toDateString().slice(4), t.own ? "own transfer" : t.out ? "spent" : "received", t.amt, t.own ? "" : clean(t.who), t.cat]),
+      transactions: tx.map(t => {
+        const d = new Date(t.time);
+        return { date: ymd(t.time), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, month: ymd(t.time).slice(0, 7), weekday: DAY[d.getDay()], amount: t.amt,
+          type: t.own ? "transfer" : t.out ? "expense" : "income", payee: t.own ? "own account" : clean(t.who), category: t.cat, bank: bankOf(t.bank).name, to_bank: t.toBank ? bankOf(t.toBank).name : "", note: clean(t.note) };
+      }),
+      accounts: accounts(tx).map(a => ({ bank: bankOf(a.bank).name, money_in: a.in, money_out: a.out, balance: a.balance, balance_date: a.at ? ymd(a.at) : null })),
+      subscriptions: recurring(tx).map(r => ({ payee: clean(r.who), amount: r.amt, next_expected: ymd(r.next) })),
+      budgets: (budget ? [{ category: "ALL", monthly_limit: budget }] : []).concat(Object.entries(catBudget || {}).map(([category, monthly_limit]) => ({ category, monthly_limit }))),
     };
   }
 
-  root.Logic = { bankOf, digest, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
+  const low = v => typeof v === "string" ? v.toLowerCase() : v;
+  const OPS = {
+    "=": (a, b) => low(a) === low(b), "!=": (a, b) => low(a) !== low(b),
+    ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b,
+    contains: (a, b) => String(low(a)).includes(String(low(b))),
+    in: (a, b) => Array.isArray(b) && b.some(x => low(x) === low(a)),
+    between: (a, b) => Array.isArray(b) && a >= b[0] && a <= b[1],
+  };
+  const round = n => Math.round(n * 100) / 100;
+  const AGG = { sum: v => round(v.reduce((s, x) => s + x, 0)), avg: v => v.length ? round(v.reduce((s, x) => s + x, 0) / v.length) : null, min: v => v.reduce((s, x) => s === null || x < s ? x : s, null), max: v => v.reduce((s, x) => s === null || x > s ? x : s, null), count: v => v.length };
+
+  /* One query to { rows, matched } or { error }. Plain data in and out: nothing is evaluated. */
+  function query(data, q) {
+    try {
+      const table = q && Object.hasOwn(SCHEMA, q.table) && q.table;
+      if (!table) throw new Error("Unknown table. Tables: " + Object.keys(SCHEMA).join(", "));
+      const fields = Object.keys(SCHEMA[table].fields);
+      const field = f => { if (!fields.includes(f)) throw new Error(`Unknown field ${f} in ${table}. Fields: ${fields.join(", ")}`); return f; };
+      let rows = data[table];
+      for (const [f, op, value] of q.where || []) {
+        field(f);
+        if (!Object.hasOwn(OPS, op)) throw new Error("Unknown operator " + op);
+        rows = rows.filter(r => OPS[op](r[f], value));
+      }
+      const matched = rows.length, group = (q.group_by || []).map(field), aggs = q.aggregate || [];
+      if (group.length || aggs.length) {
+        const groups = new Map();
+        for (const r of rows) {
+          const key = JSON.stringify(group.map(f => r[f]));
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(r);
+        }
+        if (!group.length && !groups.size) groups.set("[]", []);
+        rows = [...groups.values()].map(list => {
+          const out = Object.fromEntries(group.map(f => [f, list[0][f]]));
+          for (const [fn, f, as] of aggs) {
+            if (!Object.hasOwn(AGG, fn)) throw new Error("Unknown aggregate " + fn);
+            out[as || (fn === "count" ? "count" : `${fn}_${f}`)] = fn === "count" ? list.length : AGG[fn](list.map(r => r[field(f)]).filter(v => v !== null));
+          }
+          return out;
+        });
+      }
+      const order = q.order_by || [];
+      for (const [f] of order) if (rows.length && !Object.hasOwn(rows[0], f)) throw new Error("Cannot order by " + f);
+      if (order.length) rows = [...rows].sort((a, b) => {
+        for (const [f, dir] of order) if (a[f] !== b[f]) return (a[f] > b[f] ? 1 : -1) * (dir === "desc" ? -1 : 1);
+        return 0;
+      });
+      if (q.select?.length && !group.length && !aggs.length) rows = rows.map(r => Object.fromEntries(q.select.map(f => [field(f), r[f]])));
+      let kept = rows.slice(0, Math.min(Math.max(1, q.limit || 20), 50));
+      while (kept.length > 1 && JSON.stringify(kept).length > 4000) kept = kept.slice(0, Math.floor(kept.length * 0.8));
+      return { matched, rows: kept, ...(kept.length < rows.length ? { cut: `showing ${kept.length} of ${rows.length} rows` } : {}) };
+    } catch (e) { return { error: e.message }; }
+  }
+
+  root.Logic = { bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);
