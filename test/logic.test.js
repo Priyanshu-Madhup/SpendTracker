@@ -44,4 +44,11 @@ const spent = (who, out = true) => L.merge([{ key: "k", time: Date.now(), amt: 1
 assert.ok(L.needsDetail(spent("Payment")), "placeholder ignores old rules");
 assert.ok(!L.needsDetail(spent("ravi@ybl")) && !L.needsDetail(spent("swiggy@ybl")) && !L.needsDetail(spent("Chai Point")));
 assert.ok(L.needsDetail(spent("Ravi Kumar")) && L.needsDetail(spent("Money in", false)) && !L.needsDetail(spent("Ravi Kumar", false)));
+assert.deepStrictEqual(L.reply("Self transfer", { who: "Payment" }), { own: true });
+assert.deepStrictEqual(L.reply("own transfer to hdfc", { who: "Payment" }), { own: true, note: "to hdfc" });
+assert.ok(!L.reply("self care kit", { who: "Payment" }).own);
+const half = (key, out, bank, time = 0) => ({ key, out, bank, acct: "", amt: 500, time, own: false });
+assert.strictEqual(L.otherSide([half("a", true, "SBI"), half("b", false, "HDFC", 6e5)], half("a", true, "SBI")).key, "b");
+assert.strictEqual(L.otherSide([half("b", false, "HDFC"), half("c", false, "ICICI")], half("a", true, "SBI")), null);
+assert.strictEqual(L.otherSide([half("b", false, "HDFC", 36e5)], half("a", true, "SBI")), null);
 console.log("logic ok");

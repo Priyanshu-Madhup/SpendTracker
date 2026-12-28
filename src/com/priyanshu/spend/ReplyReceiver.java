@@ -13,7 +13,8 @@ import org.json.JSONObject;
 public class ReplyReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         Bundle results = RemoteInput.getResultsFromIntent(intent);
-        CharSequence typed = results == null ? null : results.getCharSequence(Notify.TEXT);
+        // typed into the box, or one of the buttons
+        CharSequence typed = results == null ? intent.getStringExtra(Notify.TEXT) : results.getCharSequence(Notify.TEXT);
         String key = intent.getStringExtra("key");
         if (typed == null || key == null || typed.toString().trim().isEmpty()) return;
         String text = typed.toString().trim();

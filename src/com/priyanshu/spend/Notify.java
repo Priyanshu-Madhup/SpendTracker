@@ -10,7 +10,7 @@ import android.net.Uri;
 
 /** The "what was this payment?" notification, answered by typing into it. */
 final class Notify {
-    static final String TEXT = "text";
+    static final String TEXT = "text", SELF = "Self transfer";
     private static final String CHANNEL = "payments";
 
     /* Channels arrived in Android 8, newer than the library this app is built against. */
@@ -36,11 +36,16 @@ final class Notify {
                 .putExtra("key", key).putExtra("title", title);
         PendingIntent send = PendingIntent.getBroadcast(c, 0, reply, 0x02000000 /* mutable: the system adds the reply */);
         RemoteInput input = new RemoteInput.Builder(TEXT).setLabel("Name or category")
-                .setChoices(new CharSequence[]{"Food", "Groceries", "Transport", "Shopping", "Bills"}).build();
+                .setChoices(new CharSequence[]{SELF, "Food", "Groceries", "Transport", "Shopping", "Bills"}).build();
         Notification.Action action = new Notification.Action.Builder(R.drawable.notify, "Reply", send).addRemoteInput(input).build();
+        // One tap for money moved between your own accounts: nothing to type.
+        Intent mine = new Intent(c, ReplyReceiver.class).setData(Uri.parse("spend:self/" + Uri.encode(key)))
+                .putExtra("key", key).putExtra("title", title).putExtra(TEXT, SELF);
+        Notification.Action self = new Notification.Action.Builder(R.drawable.notify, SELF,
+                PendingIntent.getBroadcast(c, 0, mine, 0x04000000 /* immutable */)).build();
         Notification hidden = builder(c, m).setContentTitle("New payment to name").build();
         m.notify(key, 1, builder(c, m).setContentTitle(title).setContentText(detail)
-                .setContentIntent(open(c)).addAction(action).setAutoCancel(true)
+                .setContentIntent(open(c)).addAction(action).addAction(self).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden).build());
     }
 

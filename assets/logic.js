@@ -23,6 +23,11 @@
 
   /* What was typed into a notification: a category, a name, or both ("Food, lunch with Ravi"). */
   function reply(text, t) {
+    const self = /^\s*(?:(?:self|own)[\s-]*transfer\b|self\s*$)[\s,;:-]*/i;
+    if (self.test(text)) {
+      const note = String(text).replace(self, "").trim();
+      return note ? { own: true, note } : { own: true };
+    }
     const find = w => NAMES.find(c => c.toLowerCase() === w.trim().toLowerCase());
     let cat, rest = [];
     for (const part of String(text).split(/[,;]| - /)) {
@@ -40,6 +45,13 @@
     } else if (words) change.note = words;
     if (cat) change.cat = cat;
     return change;
+  }
+
+  /* The one payment that can only be the other side of this transfer: same amount, other way, other account. */
+  function otherSide(list, t) {
+    const near = list.filter(x => !x.own && x.key !== t.key && x.amt === t.amt && x.out !== t.out &&
+      (x.bank !== t.bank || (x.acct && t.acct && x.acct !== t.acct)) && Math.abs(x.time - t.time) <= 1800000);
+    return near.length === 1 ? near[0] : null;
   }
 
   /* Phone alerts + cash entries + the person's corrections. */
@@ -225,5 +237,5 @@
     } catch (e) { return { error: e.message }; }
   }
 
-  root.Logic = { placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
+  root.Logic = { otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);

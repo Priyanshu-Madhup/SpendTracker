@@ -22,9 +22,11 @@ function refresh() {
 function takeReplies() {
   const replies = N.takeReplies ? JSON.parse(N.takeReplies()) : [];
   for (const r of replies) {
-    const t = L.merge(bank, state).find(x => x.key === r.key);
+    const list = L.merge(bank, state), t = list.find(x => x.key === r.key);
     if (!t) continue;
     const change = L.reply(r.text, t);
+    const pairOf = change.own && L.otherSide(list, t);
+    if (pairOf) state.fix[pairOf.key] = { ...state.fix[pairOf.key], own: true };
     state.fix[r.key] = { ...state.fix[r.key], ...change };
     if (change.cat) for (const who of [t.who, change.who]) if (who && !L.placeholder(who)) state.rules[who.toLowerCase()] = change.cat;
     state.answered = [{ key: r.key, text: r.text, at: r.at }, ...(state.answered || [])].slice(0, 30);
