@@ -344,7 +344,7 @@ function drawChat() {
       <p class="soft">I look up what I need on your phone. Only those results go to the AI model.</p>
       <div class="starters">${STARTERS.map(([q, hint]) => `<button data-act="ask" data-q="${q}"><b>${q}</b><span class="soft">${hint}</span></button>`).join("")}</div>
       <button class="chip" data-act="sortAi">Sort "Other" payees with AI</button></div>`;
-  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><div class="grow"><div class="titlepill"><span class="avatar">${SPARK}</span><div><h1>Finny</h1><small>Your expense assistant</small></div></div></div>
+  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><div class="grow"><h1 class="chat-title">Finny AI</h1></div>
       ${ai.busy ? "" : `${state.chats.length ? `<button class="round" data-act="history" aria-label="Chat history">${CLOCK}</button>` : ""}${ai.log.length ? '<button class="round" data-act="newChat" aria-label="New chat">+</button>' : ""}`}</header>
     <div id="log">${ai.log.length ? ai.log.map(message).join("") : welcome}${ai.busy ? `<div class="turn"><span class="avatar">${SPARK}</span><div class="working" role="status">${status(step())}</div></div>` : ""}</div>
     <div class="composer"><input id="question" placeholder="Ask Finny anything" maxlength="300" value="${esc(typed)}" autocomplete="off"><button class="send" data-act="ask" aria-label="Send" ${ai.busy ? "disabled" : ""}>↑</button></div>`;

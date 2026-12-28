@@ -162,6 +162,8 @@ body:has(#fab[hidden]) #finny{bottom:92px}
 .titlepill.plain{padding-left:16px}
 .titlepill h1,.titlepill small{display:block;margin:0;line-height:1.25}
 .titlepill .avatar{width:36px;height:36px}
+.chat-title{margin:0;font-weight:700}
+#chat header:has(.chat-title){background:linear-gradient(var(--bg) 65%,transparent)}
 #chat header .round{background:var(--card);border:1px solid var(--line);box-shadow:0 8px 24px #0003;width:46px;height:46px}
 #log{padding:84px 16px 100px}
 .composer{position:absolute;left:0;right:0;bottom:0;z-index:2;box-shadow:0 10px 30px #0004}
