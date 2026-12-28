@@ -30,6 +30,17 @@ const out = process.argv[2] || "shots";
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${out}/${tab}.png` });
   }
+  await page.click('nav [data-tab="home"]');
+  await page.click('[data-act="pickMonth"]');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/months.png` });
+  const before = await page.textContent(".months .when");
+  await page.click('.grid12 button.has:not(.on):not([disabled])');
+  console.log("month:", before, "->", await page.textContent(".months .when"));
+  await page.click('[data-act="pickMonth"]');
+  await page.click('#sheet .btn:has-text("This month")');
+  console.log("back to:", await page.textContent(".months .when"));
+  await page.waitForTimeout(400);
   await page.click('nav [data-tab="insights"]');
   await page.click("#finny");
   await page.waitForTimeout(600);

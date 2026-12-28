@@ -163,7 +163,7 @@ function render(animate) {
   N.theme(state.light);
   const title = TABS.find(t => t[0] === tab)[1];
   $("top").innerHTML = `<div><small>Spend Tracker</small><h1>${tab === "home" ? "Overview" : title}</h1></div>
-    ${tab === "settings" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><span>${label(at)}</span><button data-act="month" data-d="1">›</button></div>`}`;
+    ${tab === "settings" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><button class="when" data-act="pickMonth" aria-label="Choose month and year">${label(at)}</button><button data-act="month" data-d="1">›</button></div>`}`;
   $("view").className = "";
   $("fab").hidden = tab === "insights" || tab === "settings";
   charts = {};
@@ -305,6 +305,16 @@ function sheet(title, body, submit, buttons = "") {
   document.body.classList.add("open");
 }
 const close = () => document.body.classList.remove("open");
+/* Jump to any month: a year stepper over twelve months. A dot marks the months that have payments. */
+function monthSheet(year) {
+  const now = L.monthKey(Date.now()), used = new Set(tx.map(t => L.monthKey(t.time)));
+  const cells = Array.from({ length: 12 }, (_, m) => {
+    const k = year * 12 + m;
+    return `<button class="${k === at ? "on" : ""} ${used.has(k) ? "has" : ""}" data-act="goMonth" data-k="${k}" ${k > now ? "disabled" : ""}>${new Date(year, m, 1).toLocaleDateString("en-IN", { month: "short" })}</button>`;
+  }).join("");
+  sheet("Choose month", `<div class="years"><button class="round" data-act="pickYear" data-y="${year - 1}" aria-label="Previous year">‹</button><b>${year}</b><button class="round" data-act="pickYear" data-y="${year + 1}" aria-label="Next year" ${(year + 1) * 12 > now ? "disabled" : ""}>›</button></div>
+    <div class="grid12">${cells}</div>${at === now ? "" : `<button class="btn" data-act="goMonth" data-k="${now}">This month</button>`}`);
+}
 const val = id => $(id).value.trim();
 const amount = id => Math.round(Math.max(0, Number(val(id).replace(/,/g, "")) || 0) * 100) / 100;
 const options = chosen => L.NAMES.map(c => `<option ${c === chosen ? "selected" : ""}>${c}</option>`).join("");
@@ -328,6 +338,9 @@ const actions = {
   payee(d) { listSheet(d.name, paid(L.month(tx, at, Date.now()).list).filter(t => t.who.toLowerCase() === d.name.toLowerCase())); },
   tab(d) { picked = {}; slice = null; tab = d.tab; scrollTo(0, 0); render(true); },
   month(d) { picked = {}; slice = null; at += +d.d; render(true); },
+  pickMonth() { monthSheet(Math.floor(at / 12)); },
+  pickYear(d) { monthSheet(+d.y); },
+  goMonth(d) { picked = {}; slice = null; at = +d.k; close(); render(true); },
   filter(d) { filter = d.f; render(false); },
   open(d) {
     const t = tx.find(x => x.key === d.key);
