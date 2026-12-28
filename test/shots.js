@@ -19,15 +19,29 @@ const out = process.argv[2] || "shots";
   });
   const url = "file://" + path.resolve(__dirname, "../assets/index.html");
   await page.goto(url);
-  for (const tab of ["home", "activity", "insights", "plan", "more"]) {
+  for (const tab of ["home", "activity", "insights", "plan", "settings"]) {
     await page.click(`nav [data-tab="${tab}"]`);
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${out}/${tab}.png` });
   }
   await page.click('nav [data-tab="insights"]');
+  await page.click("#finny");
   await page.click('[data-q="Review this month"]');
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${out}/ai.png` });
+  await page.fill("#question", "And food?");
+  await page.press("#question", "Enter");
+  await page.waitForTimeout(600);
+  console.log("messages:", await page.$$eval("#log .msg", m => m.length));
+  await page.click('[data-act="leaveChat"]');
+  await page.click('nav [data-tab="home"]');
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${out}/home2.png` });
+  await page.click('nav [data-tab="settings"]');
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${out}/settings.png` });
+  await page.click('nav [data-tab="insights"]');
+  await page.waitForTimeout(400);
   await page.waitForTimeout(500);
   const chart = await page.$('svg[data-chart="six"]');
   await chart.scrollIntoViewIfNeeded();

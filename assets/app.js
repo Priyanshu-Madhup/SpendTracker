@@ -9,7 +9,7 @@ const label = k => new Date(Math.floor(k / 12), k % 12, 1).toLocaleDateString("e
 const date = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
 const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
-let ai = { busy: false, question: "", answer: "" };
+const ai = { busy: false, log: [] };
 let bank = [], tx = [], tab = "home", at = L.monthKey(Date.now()), filter = "All", query = "";
 
 const save = () => N.save(JSON.stringify(state));
@@ -112,12 +112,7 @@ const screens = {
   },
   insights() {
     const m = L.month(tx, at, Date.now()), six = L.trend(tx, at, 6, Date.now());
-    return `<div class="card"><h2>Ask your money</h2>
-        <div class="chips">${["Review this month", "Where can I save?", "What changed from last month?"].map(q => `<button class="chip" data-act="ask" data-q="${q}">${q}</button>`).join("")}</div>
-        <input id="question" placeholder="Ask anything about your spending" maxlength="300"><button class="btn" data-act="ask">${ai.busy ? "Thinking…" : "Ask"}</button>
-        ${ai.answer ? `<p class="soft" style="margin-top:14px">${esc(ai.question)}</p><p style="white-space:pre-wrap;margin-top:6px">${esc(ai.answer)}</p>` : ""}
-        <button class="btn ghost" data-act="sortAi">Sort "Other" payees with AI</button><p class="soft" style="margin-top:10px">Uses your totals and recent payments, with payee names.</p></div>
-      <div class="card"><h2>Where it went</h2>${ring(m.cats, m.spent)}${m.cats.some(c => c[0] === slice) ? `<button class="btn" data-act="seeCat">See ${esc(slice)} payments</button>` : ""}
+    return `<div class="card"><h2>Where it went</h2>${ring(m.cats, m.spent)}${m.cats.some(c => c[0] === slice) ? `<button class="btn" data-act="seeCat">See ${esc(slice)} payments</button>` : ""}
         ${m.cats.map(([c, v]) => `<div class="item tap ${slice === c ? "picked" : ""}" data-act="cat" data-c="${esc(c)}"><div><div class="split"><b>${esc(c)}</b><span>${money(v)} · ${Math.round(v / m.spent * 100)}%</span></div>${track(v / m.cats[0][1])}</div></div>`).join("") || '<p class="soft">Nothing spent this month.</p>'}</div>
       <div class="card"><h2>Six months of spending</h2>${bars("six", { values: six.map(x => x.spent), axis: six.map(x => label(x.key).split(" ")[0]), names: six.map(x => label(x.key)), hi: 5, more: "Open month",
         open: i => { at = six[i].key; picked = {}; slice = null; scrollTo(0, 0); render(true); } })}</div>
@@ -136,12 +131,12 @@ const screens = {
         ${state.goals.map((g, i) => `<div class="item tap" data-act="goal" data-i="${i}"><div><div class="split"><b>${esc(g.name)}</b><span class="soft">${money(g.saved)} / ${money(g.target)}</span></div>${track(g.saved / g.target)}</div></div>`).join("") || '<p class="soft">Name a goal and track what you put aside.</p>'}</div>
       <div class="card"><h2>Recurring payments</h2>${rec.map(r => `<div class="item"><div><b>${esc(r.who)}</b><span class="soft">Expected about ${date(r.next)}</span></div><em>${money(r.amt)}</em></div>`).join("") || '<p class="soft">Shows up once a payment repeats a month apart.</p>'}</div>`;
   },
-  more() {
+  settings() {
     const acc = L.accounts(tx);
     const sw = (k, text) => `<div class="item tap" data-act="toggle" data-k="${k}"><div><b>${text}</b></div><em>${state[k] ? "On" : "Off"}</em></div>`;
     return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item"><span class="dot">${esc(a.bank[0])}</span><div><b>${esc(a.bank)} ${a.acct ? "··" + esc(a.acct) : ""}</b><span class="soft">In ${money(a.in)} · Out ${money(a.out)}</span></div>
         <em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">A balance is the last one an alert stated.</p></div>
-      <div class="card"><h2>Settings</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
+      <div class="card"><h2>Preferences</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
         <div class="item tap" data-act="owner"><div><b>My name on bank alerts</b><span class="soft">${esc(state.owner) || "Not set: used to spot own transfers"}</span></div></div></div>
       <div class="card"><h2>Data</h2><button class="btn ghost" data-act="paste">Paste a bank alert</button><button class="btn ghost" data-act="csv">Export to spreadsheet (CSV)</button>
         <button class="btn ghost" data-act="backup">Share a backup</button><button class="btn ghost" data-act="restore">Restore a backup</button></div>
@@ -160,15 +155,15 @@ function history() {
   return [...days].map(([d, l]) => `<div class="day soft"><span>${esc(d.slice(0, 10))}</span><span>${money(l.filter(t => t.out && !t.own).reduce((s, t) => s + t.amt, 0))} spent</span></div><div class="card">${l.map(row).join("")}</div>`).join("");
 }
 
-const TABS = [["home", "Home"], ["activity", "Activity"], ["insights", "Insights"], ["plan", "Plan"], ["more", "More"]];
+const TABS = [["home", "Home"], ["activity", "Activity"], ["insights", "Insights"], ["plan", "Plan"], ["settings", "Settings"]];
 function render(animate) {
   document.documentElement.className = (state.light ? "light " : "") + (state.hide ? "hide" : "");
   N.theme(state.light);
   const title = TABS.find(t => t[0] === tab)[1];
   $("top").innerHTML = `<div><small>Spend Tracker</small><h1>${tab === "home" ? "Overview" : title}</h1></div>
-    ${tab === "more" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><span>${label(at)}</span><button data-act="month" data-d="1">›</button></div>`}`;
+    ${tab === "settings" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><span>${label(at)}</span><button data-act="month" data-d="1">›</button></div>`}`;
   $("view").className = "";
-  $("fab").hidden = tab === "insights";
+  $("fab").hidden = tab === "insights" || tab === "settings";
   charts = {};
   $("view").innerHTML = screens[tab]();
   if (animate) { void $("view").offsetWidth; $("view").className = "in"; countUp(); }
@@ -184,6 +179,18 @@ function countUp() {
     };
     requestAnimationFrame(step);
   }
+}
+
+/* ---------- Finny ---------- */
+function drawChat() {
+  const starters = ["Review this month", "Where can I save?", "What changed from last month?"];
+  const typed = $("question")?.value || "";
+  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><div><h1>Ask Finny</h1><small>Your expense assistant</small></div></header>
+    <div id="log"><div class="msg">Hi, I'm Finny. Ask me anything about your spending. I see your totals and recent payments, with payee names.</div>
+      ${ai.log.map(m => `<div class="msg ${m.me ? "me" : ""}">${esc(m.text)}</div>`).join("")}${ai.busy ? '<div class="msg typing"><i></i><i></i><i></i></div>' : ""}</div>
+    <div class="composer"><div class="chips">${starters.map(q => `<button class="chip" data-act="ask" data-q="${q}">${q}</button>`).join("")}<button class="chip" data-act="sortAi">Sort "Other" payees</button></div>
+      <div class="send"><input id="question" placeholder="Message Finny" maxlength="300" value="${esc(typed)}"><button class="round solid" data-act="ask" aria-label="Send">↑</button></div></div>`;
+  $("log").scrollTop = $("log").scrollHeight;
 }
 
 /* ---------- bottom sheet ---------- */
@@ -287,19 +294,25 @@ const actions = {
     });
   },
   update() { toast("Checking…"); N.checkUpdate(); },
+  finny() { drawChat(); document.body.classList.add("chatting"); },
+  leaveChat() { document.body.classList.remove("chatting"); },
   ask(d) {
     const q = d.q || val("question");
     if (!q || ai.busy) return;
     pair();
-    ai = { busy: true, question: q, answer: "" };
-    render(false);
-    N.ai("/ask", JSON.stringify({ question: q, data: L.digest(tx, Date.now(), state.budget) }));
+    const earlier = ai.log.slice(-6).map(m => [m.me ? "user" : "Finny", m.text.slice(0, 600)]);
+    ai.log.push({ me: true, text: q });
+    ai.busy = true;
+    drawChat();
+    N.ai("/ask", JSON.stringify({ question: q, data: { earlierChat: earlier, ...L.digest(tx, Date.now(), state.budget) } }));
   },
   sortAi() {
+    if (ai.busy) return;
     pair();
     const payees = [...new Set(tx.filter(t => t.out && !t.own && t.cat === "Other" && !/\d{5,}|@/.test(t.who)).map(t => t.who))].slice(0, 60);
     if (!payees.length) return toast("Nothing left in Other");
-    toast("Sorting…");
+    ai.busy = true;
+    drawChat();
     N.ai("/categorize", JSON.stringify({ payees }));
   },
   submit() { onSubmit && onSubmit(); },
@@ -309,6 +322,7 @@ const actions = {
 document.addEventListener("click", e => {
   if (e.target.id === "shade") return close();
   if (e.target.id === "fab") return actions.add();
+  if (e.target.closest("#finny")) return actions.finny();
   const el = e.target.closest("[data-act]");
   if (el) return actions[el.dataset.act](el.dataset);
   const chart = e.target.closest("[data-chart]");
@@ -318,6 +332,7 @@ document.addEventListener("pointermove", e => {
   const chart = e.buttons && e.target.closest("[data-chart]");
   if (chart) scrub(chart, e.clientX);
 });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "question") actions.ask({}); });
 document.addEventListener("input", e => { if (e.target.id === "q") { query = e.target.value; $("list").innerHTML = history(); } });
 
 /* called by the app */
@@ -326,16 +341,18 @@ window.aiDone = (path, status, json) => {
   let r = {};
   try { r = JSON.parse(json); } catch (e) { /* not from our service */ }
   ai.busy = false;
-  if (status !== 200) { toast(r.error || "Could not reach the AI service"); return render(false); }
-  if (path === "/ask") ai.answer = String(r.answer || "No answer");
+  const say = text => ai.log.push({ me: false, text });
+  if (status !== 200) say(r.error || "Could not reach the AI service");
+  else if (path === "/ask") say(String(r.answer || "No answer"));
   else {
     let n = 0;
     for (const [who, cat] of Object.entries(r.categories || {})) if (L.NAMES.includes(cat) && cat !== "Other") { state.rules[who.toLowerCase()] = cat; n++; }
-    save(); refresh(); toast(`Sorted ${n} payee${n === 1 ? "" : "s"}`);
+    save(); refresh(); say(`Sorted ${n} payee${n === 1 ? "" : "s"} into categories.`);
   }
   render(false);
+  drawChat();
 };
-window.back = () => { if (document.body.classList.contains("open")) close(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
+window.back = () => { if (document.body.classList.contains("open")) close(); else if (document.body.classList.contains("chatting")) actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
 window.update = (code, tag) => {
   if (code < 0) return toast("Could not check for updates");
   if (!tag) return toast("You have the latest version");
