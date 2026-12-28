@@ -81,7 +81,7 @@ function row(t) {
   const name = t.toBank ? `${bankName(t.bank)} → ${bankName(t.toBank)}` : t.own ? (t.out ? "To own account" : "From own account") : t.who;
   return `<div class="item tap" data-act="open" data-key="${esc(t.key)}">
     <span class="dot ${!t.out && !t.own ? "in" : ""}">${t.own ? "⇄" : esc((t.cat || "?")[0])}</span>
-    <div><b>${esc(name)}</b><span class="soft">${date(t.time)} · ${t.own ? "Transfer" : esc(t.cat)} · ${logo(t.bank, "tiny")}${esc(bankName(t.bank))}</span></div>
+    <div><b>${esc(name)}</b><span class="soft meta">${date(t.time)} · ${t.own ? "Transfer" : esc(t.cat)} · ${logo(t.bank, "tiny")}${esc(bankName(t.bank))}</span></div>
     <em class="${t.own ? "own" : ""}">${money(t.amt, t.own ? "" : t.out ? "−" : "+")}</em></div>`;
 }
 const empty = () => `<div class="card empty"><h2>No transactions yet</h2>
@@ -208,6 +208,8 @@ const listSheet = (title, list) => sheet(title, `<p class="soft">${list.length} 
 function sheet(title, body, submit, buttons = "") {
   $("sheet").innerHTML = `<h2>${esc(title)}</h2>${body}${submit ? '<button class="btn" data-act="submit">Save</button>' : ""}${buttons}<button class="btn ghost" data-act="close">Close</button>`;
   onSubmit = submit;
+  $("sheet").className = "";
+  $("sheet").scrollTop = 0;
   document.body.classList.add("open");
 }
 const close = () => document.body.classList.remove("open");
@@ -238,15 +240,30 @@ const actions = {
   open(d) {
     const t = tx.find(x => x.key === d.key);
     if (!t) return;
-    sheet(t.who, `<div class="big">${money(t.amt)}</div><p class="soft" style="margin-bottom:14px">${esc(new Date(t.time).toLocaleString("en-IN"))} · ${logo(t.bank, "tiny")}${esc(bankName(t.bank))} ${esc(t.acct)}${t.ref ? " · Ref " + esc(t.ref) : ""}${t.copies > 1 ? ` · ${t.copies} alerts counted once` : ""}</p>
-      <select id="cat">${options(t.cat)}</select><input id="note" placeholder="Note" value="${esc(t.note)}">`,
+    const when = new Date(t.time), kind = t.own ? "Transfer" : t.out ? "Expense" : "Income";
+    const pill = (text, mark = "") => `<span class="pill">${mark}${esc(text)}</span>`;
+    sheet(t.who, `<div class="who">${logo(t.bank) || `<span class="dot">${esc((t.cat || "?")[0])}</span>`}<div><b>${esc(t.who)}</b><span class="soft">${kind}</span></div>
+        <button class="round" data-act="close" aria-label="Close">×</button></div>
+      <div class="big">${money(t.amt, t.own ? "" : t.out ? "−" : "+")}</div>
+      <div class="pills">${pill(when.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }))}
+        ${pill(when.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }))}
+        ${pill(t.toBank ? `${bankName(t.bank)} → ${bankName(t.toBank)}` : bankName(t.bank), logo(t.bank, "tiny"))}
+        ${t.acct ? pill("A/c ··" + t.acct) : ""}${t.ref ? pill("Ref " + t.ref) : ""}${t.copies > 1 ? pill(`${t.copies} alerts, counted once`) : ""}</div>
+      <div class="label">Category</div>
+      <div class="cats">${[...new Set([...L.NAMES, t.cat])].map(c => `<button class="chip ${c === t.cat ? "on" : ""}" data-act="pick" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+      <input type="hidden" id="cat" value="${esc(t.cat)}"><input id="note" placeholder="Add a note" value="${esc(t.note)}">`,
       () => {
         if (val("cat") !== t.cat) { fix(t.key, { cat: val("cat") }); state.rules[t.who.toLowerCase()] = val("cat"); }
         fix(t.key, { note: val("note") });
         done();
       },
-      `<button class="btn ghost" data-act="own" data-key="${esc(t.key)}">${t.own ? "Count as spending or income" : "Mark as own-account transfer"}</button>
-       <button class="btn ghost" data-act="remove" data-key="${esc(t.key)}">Delete</button>`);
+      `<div class="duo"><button class="btn ghost" data-act="own" data-key="${esc(t.key)}">${t.own ? "Count it" : "Own transfer"}</button>
+       <button class="btn ghost" data-act="remove" data-key="${esc(t.key)}">Delete</button></div>`);
+    $("sheet").classList.add("detail");
+  },
+  pick(d) {
+    $("cat").value = d.c;
+    for (const b of document.querySelectorAll("#sheet .cats .chip")) b.classList.toggle("on", b.dataset.c === d.c);
   },
   own(d) { const t = tx.find(x => x.key === d.key); fix(d.key, { own: !t.own }); done(); },
   remove(d) { fix(d.key, { gone: true }); done(); toast("Deleted"); },
