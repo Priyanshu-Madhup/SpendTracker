@@ -39,6 +39,12 @@ public class LedgerTest {
         check(Ledger.build(Arrays.asList(own), "Asha Rao").get(0).own, "owner name");
         check(Ledger.unnamed("Payment") && Ledger.unnamed("UPI 600000000007") && !Ledger.unnamed("Chai Point"), "unnamed payee");
         check(Ledger.categorised("Chai Point") && !Ledger.categorised("Ravi Kumar"), "category from name");
+        Ledger.Tx bd = sms("JK-BOBSMS-S", "Rs.1.00 Dr. from A/C XXXXXX4444 and Cr. to asharao@nyes. Ref:000000000011. AvlBal:Rs4227.02(2026:12:29 12:47:20). Not you? Call 18005700/5000-BOB", t);
+        check(bd != null && bd.out && bd.amt == 1 && bd.acct.equals("4444") && bd.ref.equals("000000000011") && bd.balance == 4227.02 && bd.who.equals("asharao@nyes") && bd.bank.equals("Baroda"), "bob debit");
+        Ledger.Tx bc = sms("JK-BOBSMS-S", "Rs.250.00 Cr. to A/C XXXXXX4444. Ref:000000000012. AvlBal:Rs500.00 -BOB", t);
+        check(bc != null && !bc.out && bc.amt == 250 && bc.balance == 500, "bob credit");
+        check(sms("JK-BOBSMS-S", "Dear Customer, Your activation for bob World app has started. Never share OTPs - Bank of Baroda", t) == null, "bob notice");
+        check(Ledger.build(Arrays.asList(bd), "Asha Rao").get(0).own, "bob to own upi id");
         System.out.println(failed == 0 ? "ALL PASS" : failed + " failed");
         if (failed > 0) System.exit(1);
     }

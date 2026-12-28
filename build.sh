@@ -5,8 +5,8 @@ set -e
 cd "$(dirname "$0")"
 JAR=/usr/lib/android-sdk/platforms/android-23/android.jar
 rm -rf out && mkdir -p out/classes out/test out/gen
-VERSION=${VERSION:-24}
-NATIVE=24 # raise to the new VERSION whenever src/ or the manifest changes: those need a new APK
+VERSION=${VERSION:-25}
+NATIVE=25 # raise to the new VERSION whenever src/ or the manifest changes: those need a new APK
 node test/logic.test.js
 javac --release 8 -d out/test src/com/priyanshu/spend/Ledger.java test/LedgerTest.java
 java -cp out/test LedgerTest

@@ -7,6 +7,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Sign-in with Clerk through its Frontend API, the way its native SDKs do it. Development instance:
@@ -56,6 +59,21 @@ final class Clerk {
             reply.body = b.toString("UTF-8");
         } catch (Exception e) { reply.status = 0; }
         return reply;
+    }
+
+    /** A fresh session token that proves who is signed in, or "" if the Clerk session has ended. */
+    static String sessionToken(Context context) {
+        try {
+            JSONObject client = new JSONObject(send(context, "GET", "/v1/client", "").body).getJSONObject("response");
+            JSONArray sessions = client.getJSONArray("sessions");
+            for (int i = 0; i < sessions.length(); i++) {
+                JSONObject session = sessions.getJSONObject(i);
+                if (!"active".equals(session.optString("status"))) continue;
+                Reply r = send(context, "POST", "/v1/client/sessions/" + session.getString("id") + "/tokens", "");
+                return new JSONObject(r.body).optString("jwt");
+            }
+        } catch (JSONException e) { /* no session to prove */ }
+        return "";
     }
 
     /** Forgets this device's Clerk client, so the next sign-in starts clean. */

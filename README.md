@@ -16,12 +16,12 @@ against the app's own key. Changes in `src/` or the manifest need a new APK: set
 
 ## Sign-in
 Clerk, development instance ("Spend Tracker"), email code only, no passwords. The publishable host is in
-`src/com/priyanshu/spend/Clerk.java`. You stay signed in until you sign out in Settings. Money data stays on the phone
-and is not tied to the account. The AI service does not check the Clerk session yet.
+`src/com/priyanshu/spend/Clerk.java`. Session tokens carry an `email` claim. Money data stays on the phone.
 
 ## AI service
-`server/index.ts` runs as a Railway Function. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
-in Railway and attach a volume. The first app to ask is paired; change `PAIR_RESET` to pair again.
+`server/index.ts` runs as a Railway Function (`bun test server` checks who it serves). Set `OPENROUTER_API_KEY`,
+`OPENROUTER_MODEL` and `ALLOWED_EMAILS` (comma separated) in Railway and attach a volume. Signed-in people on the list
+are served, 100 requests a day each, 300 in all. The install paired before the list existed keeps working.
 
 ## Installing
 The full build asks to read and receive SMS. Play Protect in India can block that when installed from a browser or file manager;

@@ -26,15 +26,16 @@ public final class Ledger {
     private static final Pattern SKIP = p("\\bOTP\\b|one[- ]time password|will be (debited|credited|deducted)|has requested|requested money|collect request|\\bfailed\\b|\\bdeclined\\b|unsuccessful|is due\\b|due on|pre-?approved");
     private static final Pattern MONEY = p("(?:Rs\\.?|INR|\u20b9)\\s*([\\d,]+(?:\\.\\d{1,2})?)");
     private static final Pattern BARE = p("\\b(?:debited|credited) (?:by|with|for) ([\\d,]+(?:\\.\\d{1,2})?)");
-    private static final Pattern OUT = p("\\b(debited|spent|sent|withdrawn|paid)\\b");
-    private static final Pattern IN = p("\\b(credited|received|deposited|refunded)\\b");
+    private static final Pattern OUT = p("\\b(debited|spent|sent|withdrawn|paid)\\b|\\bDr\\b\\.?(?= from\\b)"); // "Dr. from": Bank of Baroda
+    private static final Pattern IN = p("\\b(credited|received|deposited|refunded)\\b|\\bCr\\b\\.?(?= to\\b)");
     private static final Pattern ACCT = p("(?:account|a/c|acct|\\bac\\b|card)(?:\\s*(?:no\\.?|number|ending(?:\\s+in|\\s+with)?))?[\\s:]*[x*.]*(\\d{3,6})");
     private static final Pattern REF = p("(?:\\bref(?:erence)?\\s*(?:no|number)?|refno|\\bupi(?: ref)?(?: no)?|\\brrn)\\s*[.:/ -]*\\s*(\\d{9,16})");
-    private static final Pattern BAL = p("(?:avl|available|clear|a/c)?\\s*\\bbal(?:ance)?\\b[^0-9]{0,18}?([\\d,]+(?:\\.\\d{1,2})?)");
+    private static final Pattern BAL = p("(?:(?:avl|available|clear|a/c)\\s*|\\b)bal(?:ance)?\\b[^0-9]{0,18}?([\\d,]+(?:\\.\\d{1,2})?)");
     private static final Pattern BANKWORD = p("\\b(HDFC|SBI|ICICI|Axis|Kotak|Canara|PNB|Baroda|Union Bank|IDFC|IndusInd|Federal|Indian Bank|Yes Bank|BOI|IOB)\\b");
     private static final Pattern[] WHO = {
         p("VPA \\S+ \\(([^)]+)\\)"),
         p("; *([^;.]{2,40}?) credited"),
+        p("\\b(?:to|from) +(?:VPA +)?([A-Za-z0-9._-]+@[A-Za-z][A-Za-z0-9]*)"),
         p("\\b(?:trf to|transfer to|sent to|paid to|to|at|from|by) +(?!a/c|your|account|acct|rs\\.?|inr|hdfc|sbi|icici|axis|kotak|bank)([A-Za-z][A-Za-z0-9 .&'_-]{1,39}?)(?= +(?:on|ref|refno|upi|via|avl)\\b|[.;,(]|$)")};
 
     /** The bank behind an SMS sender ID such as VM-HDFCBK-S, or null for any other sender. */
@@ -86,7 +87,7 @@ public final class Ledger {
         Matcher m = MONEY.matcher(t);
         while (m.find()) {
             String before = t.substring(Math.max(0, m.start() - 18), m.start());
-            if (before.matches("(?is).*\\b(bal|balance|limit|lmt)\\b[^.]*")) continue;
+            if (before.matches("(?is).*(\\b|avl)(bal|balance|limit|lmt)\\b[^.]*")) continue;
             amt = num(m.group(1));
             break;
         }

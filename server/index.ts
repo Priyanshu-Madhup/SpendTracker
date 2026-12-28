@@ -1,11 +1,14 @@
 // Spend Tracker's AI relay, run as a Railway Function (Bun).
-// Variables, set in Railway only: OPENROUTER_API_KEY, OPENROUTER_MODEL. A volume keeps the pairing.
-// The first app to ask is paired and nobody else is served. Set PAIR_RESET to any new value to pair again.
-import { createHash, timingSafeEqual } from "node:crypto";
+// Variables, set in Railway only: OPENROUTER_API_KEY, OPENROUTER_MODEL, ALLOWED_EMAILS. A volume keeps who is who.
+// Served: the paired install, and anyone signed in (Clerk) whose email is in ALLOWED_EMAILS (comma separated).
+// While ALLOWED_EMAILS is empty the first app to ask is paired. Set PAIR_RESET to any new value to unpair.
+import { createHash, createPublicKey, timingSafeEqual, verify } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const CATEGORIES = ["Food", "Groceries", "Transport", "Shopping", "Bills", "Entertainment", "Health", "Education", "Software", "Cash", "Other"];
 let day = "", used = 0, bad = 0;
+const perUser = new Map<string, number>();
+const ISSUER = Bun.env.CLERK_ISSUER || "https://enabling-vulture-4756.clerk.accounts.dev";
 
 const AGENT = `You are Finny, the assistant inside a personal expense tracker in India. The user's records are in a database on their phone. You get its tables and fields, and you read it by asking for queries.
 
@@ -28,11 +31,53 @@ Rules: never guess a figure, query for it. Never add up rows yourself when an ag
 const reply = (status: number, body: object) => Response.json(body, { status });
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
-// Only a hash of the app's secret is stored.
-function paired(token: string, dir: string): boolean {
-  const file = `${dir}/pair-${digest(Bun.env.PAIR_RESET || "").toString("hex").slice(0, 12)}`;
-  try { writeFileSync(file, digest(token).toString("hex"), { flag: "wx" }); } catch { /* already paired */ }
-  return timingSafeEqual(Buffer.from(readFileSync(file, "utf8"), "hex"), digest(token));
+const allowed = () => new Set((Bun.env.ALLOWED_EMAILS || "").toLowerCase().split(/[\s,;]+/).filter(Boolean));
+
+/* The email inside a Clerk session token, only if Clerk signed it and it is still valid. */
+let keys: any[] = [], fetched = 0;
+async function emailOf(jwt: string): Promise<string> {
+  try {
+    const [head, body, sig] = jwt.split(".");
+    const read = (part: string) => JSON.parse(Buffer.from(part, "base64url").toString());
+    const { alg, kid } = read(head);
+    if (alg !== "RS256") return "";
+    if (!keys.some(k => k.kid === kid) && Date.now() - fetched > 60000) {
+      fetched = Date.now();
+      keys = ((await (await fetch(`${ISSUER}/.well-known/jwks.json`, { signal: AbortSignal.timeout(8000) })).json()) as any).keys || [];
+    }
+    const jwk = keys.find(k => k.kid === kid);
+    if (!jwk || !verify("RSA-SHA256", Buffer.from(`${head}.${body}`), createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(sig, "base64url"))) return "";
+    const claims = read(body), now = Date.now() / 1000;
+    if (claims.iss !== ISSUER || !(claims.exp > now - 5) || claims.nbf > now + 30) return "";
+    return String(claims.email || "").toLowerCase();
+  } catch { return ""; }
+}
+
+/* Who is asking. Only hashes of the apps' secrets are stored. */
+async function who(token: string, jwt: string, dir: string): Promise<{ user?: string; status?: number; error?: string }> {
+  const hash = digest(token).toString("hex");
+  const read = (file: string) => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
+  const owner = `${dir}/pair-${digest(Bun.env.PAIR_RESET || "").toString("hex").slice(0, 12)}`;
+  const pairedHash = read(owner);
+  if (pairedHash && timingSafeEqual(Buffer.from(pairedHash, "hex"), digest(token))) return { user: "owner" };
+
+  const list = allowed(), member = `${dir}/member-${hash}`;
+  let email = read(member);
+  if (jwt) {
+    const proven = await emailOf(jwt);
+    if (proven) {
+      email = proven;
+      // remembered for this install, so the sign-in is only proved once
+      if (list.has(email)) writeFileSync(member, email);
+    }
+  }
+  if (email && list.has(email)) return { user: email };
+  if (!list.size) {
+    try { writeFileSync(owner, hash, { flag: "wx" }); return { user: "owner" }; } catch { /* someone else is paired */ }
+    return { status: 401, error: "AI is paired with another install. Add your email to ALLOWED_EMAILS in Railway." };
+  }
+  if (email) return { status: 403, error: `${email} is not on the AI list. Ask the owner to add it.` };
+  return { status: 401, error: "Sign out and sign in again to use Finny." };
 }
 
 Bun.serve({
@@ -46,11 +91,14 @@ Bun.serve({
     if (!key || !model || !dir) return reply(503, { error: "AI is not set up on Railway yet" });
 
     const today = new Date().toISOString().slice(0, 10);
-    if (today !== day) { day = today; used = 0; bad = 0; }
-    if (bad > 50) return reply(429, { error: "Too many refused requests today" });
+    if (today !== day) { day = today; used = 0; bad = 0; perUser.clear(); }
     const token = req.headers.get("x-app-token") || "";
-    if (token.length < 32 || !paired(token, dir)) { bad++; return reply(401, { error: "AI is paired with another install. Reset it in Railway." }); }
+    const asker = token.length < 32 ? { status: 401, error: "Update the app to use Finny." } : await who(token, req.headers.get("x-clerk-token") || "", dir);
+    if (!asker.user) return ++bad > 200 ? reply(429, { error: "Too many refused requests today" }) : reply(asker.status!, { error: asker.error });
+    const mine = (perUser.get(asker.user) || 0) + 1;
+    perUser.set(asker.user, mine);
     if (++used > 300) return reply(429, { error: "Daily limit of 300 requests reached" });
+    if (asker.user !== "owner" && mine > 100) return reply(429, { error: "Your daily limit of 100 requests is reached" });
 
     let body: any;
     try { body = await req.json(); } catch { return reply(400, { error: "Bad request" }); }

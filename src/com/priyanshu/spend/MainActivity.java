@@ -259,10 +259,20 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() { public void run() { lookForUpdate(asked); } }).start();
     }
 
-    /** Sends one AI request to the person's own service. The token stays on this side of the screens. */
+    /** Sends one AI request to the person's own service. The tokens stay on this side of the screens. */
     private void callAi(final String path, String body) {
-        int status = 0;
-        String answer = "{}";
+        Clerk.Reply r = postAi(path, body, "");
+        // The service does not know this install yet: show it who is signed in, once.
+        if (r.status == 401 && !Clerk.account(this).isEmpty()) {
+            String proof = Clerk.sessionToken(this);
+            if (!proof.isEmpty()) r = postAi(path, body, proof);
+        }
+        final String script = "window.aiDone(" + JSONObject.quote(path) + "," + r.status + "," + JSONObject.quote(r.body) + ")";
+        runOnUiThread(new Runnable() { public void run() { web.evaluateJavascript(script, null); } });
+    }
+
+    private Clerk.Reply postAi(String path, String body, String proof) {
+        Clerk.Reply reply = new Clerk.Reply();
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(store.getString("aiUrl", RELAY) + path).openConnection();
             c.setInstanceFollowRedirects(false);
@@ -271,19 +281,19 @@ public class MainActivity extends Activity {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("x-app-token", store.getString("aiToken", ""));
+            if (!proof.isEmpty()) c.setRequestProperty("x-clerk-token", proof);
             OutputStream o = c.getOutputStream();
             o.write(body.getBytes("UTF-8"));
             o.close();
-            status = c.getResponseCode();
-            InputStream in = status < 400 ? c.getInputStream() : c.getErrorStream();
+            reply.status = c.getResponseCode();
+            InputStream in = reply.status < 400 ? c.getInputStream() : c.getErrorStream();
             StringBuilder b = new StringBuilder();
             BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
             for (String line; (line = r.readLine()) != null; ) b.append(line);
             r.close();
-            answer = b.toString();
-        } catch (Exception e) { status = 0; }
-        final String script = "window.aiDone(" + JSONObject.quote(path) + "," + status + "," + JSONObject.quote(answer) + ")";
-        runOnUiThread(new Runnable() { public void run() { web.evaluateJavascript(script, null); } });
+            reply.body = b.toString();
+        } catch (Exception e) { reply.status = 0; }
+        return reply;
     }
 
     private void onUi(final Runnable r) { runOnUiThread(r); }
@@ -311,9 +321,13 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String takeReplies() { return ReplyReceiver.take(MainActivity.this); }
         @JavascriptInterface public String account() { return Clerk.account(MainActivity.this); }
-        @JavascriptInterface public void signedIn(String email) { store.edit().putString("account", email).apply(); }
+        @JavascriptInterface public void signedIn(String email) {
+            SharedPreferences.Editor e = store.edit();
+            if (!store.getString("lastAccount", email).equalsIgnoreCase(email)) e.remove("aiToken");
+            e.putString("account", email).putString("lastAccount", email).apply();
+        }
         @JavascriptInterface public void signOut() {
-            store.edit().remove("account").apply();
+            store.edit().putString("lastAccount", Clerk.account(MainActivity.this)).remove("account").apply();
             new Thread(new Runnable() { public void run() {
                 Clerk.send(MainActivity.this, "DELETE", "/v1/client", "");
                 Clerk.reset(MainActivity.this);
