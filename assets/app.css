@@ -69,6 +69,11 @@ main:not(.in) .bar,main:not(.in) .arc,main:not(.in) .track i,main:not(.in) .item
 .grid12 button.has::after{content:"";position:absolute;left:50%;bottom:6px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:currentColor}
 .grid12 button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .grid12 button:disabled{opacity:.3}
+.tools{display:flex;align-items:center;gap:8px}
+.bell{position:relative;flex:none;width:38px;height:38px;border-radius:50%;border:0;background:var(--fill);color:var(--ink);display:grid;place-items:center;padding:0}
+.bell svg{width:20px;height:20px;fill:currentColor}
+.bell i{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font-weight:700;font-size:10px;line-height:17px;font-style:normal;box-sizing:content-box}
+#sheet h3{font-size:13px;margin:14px 0 4px}
 .chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;scrollbar-width:none}
 .chip{flex:none;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;padding:8px 15px;font:inherit;font-size:13px}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}

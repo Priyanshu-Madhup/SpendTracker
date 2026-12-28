@@ -16,6 +16,32 @@
 
   const categoryOf = who => NAMES.find(c => CATS[c] && CATS[c].test(who)) || "Other";
 
+  /* No real name in the alert: the placeholder, a UPI ID or just a reference number. */
+  const unnamed = who => who === "Payment" || who === "Money in" || /@|\d{6,}/.test(who);
+  const placeholder = who => who === "Payment" || who === "Money in";
+  const needsDetail = t => !t.own && (t.out ? t.cat === "Other" : unnamed(t.who));
+
+  /* What was typed into a notification: a category, a name, or both ("Food, lunch with Ravi"). */
+  function reply(text, t) {
+    const find = w => NAMES.find(c => c.toLowerCase() === w.trim().toLowerCase());
+    let cat, rest = [];
+    for (const part of String(text).split(/[,;]| - /)) {
+      const c = !cat && find(part);
+      if (c) cat = c; else if (part.trim()) rest.push(part.trim());
+    }
+    if (!cat && rest.length) {
+      const [first, ...more] = rest[0].split(/\s+/);
+      if (find(first)) { cat = find(first); rest[0] = more.join(" "); }
+    }
+    const words = rest.filter(Boolean).join(", "), change = {};
+    if (words && unnamed(t.who)) {
+      change.who = words;
+      if (!cat && categoryOf(words) !== "Other") cat = categoryOf(words);
+    } else if (words) change.note = words;
+    if (cat) change.cat = cat;
+    return change;
+  }
+
   /* Phone alerts + cash entries + the person's corrections. */
 /* banks:start (tools/banks.py) */
   const BANKS = {"abbl":["AB Bank"],"abna":["NatWest Markets"],"airp":["Airtel Payments Bank"],"anzb":["Australia and New Zealand Banking Group"],"aubl":["AU Small Finance Bank","AU"],"barb":["Bank of Baroda","Baroda","BOB"],"barc":["Barclays Bank"],"bbkm":["Bank of Bahrain and Kuwait"],"bcey":["Bank of Ceylon"],"bdbl":["Bandhan Bank"],"bkid":["Bank of India","BOI"],"bnpa":["BNP Paribas"],"bofa":["Bank of America"],"botm":["MUFG Bank"],"cbin":["Central Bank of India","CBI"],"chas":["J.P. Morgan Chase Bank"],"citi":["Citibank"],"ciub":["City Union Bank"],"clbl":["Capital Small Finance Bank"],"cnrb":["Canara Bank","Canara"],"crly":["Crédit Agricole Corporate and Investment Bank"],"csbk":["CSB Bank"],"ctcb":["CTBC Bank"],"dbss":["DBS Bank India"],"dcbl":["DCB Bank"],"deut":["Deutsche Bank"],"dlxb":["Dhanlaxmi Bank"],"ebil":["Emirates NBD Bank"],"esfb":["Equitas Small Finance Bank"],"esmf":["ESAF Small Finance Bank"],"fdrl":["Federal Bank","Federal"],"fino":["Fino Payments Bank"],"firn":["FirstRand Bank"],"hdfc":["HDFC Bank","HDFC"],"hsbc":["HSBC"],"hvbk":["Woori Bank"],"ibbk":["Maybank Indonesia"],"ibkl":["IDBI Bank","IDBI"],"ibko":["Industrial Bank of Korea"],"icbk":["Industrial and Commercial Bank of China"],"icic":["ICICI Bank","ICICI"],"idfb":["IDFC FIRST Bank","IDFC"],"idib":["Indian Bank","Indian"],"indb":["IndusInd Bank","IndusInd"],"ioba":["Indian Overseas Bank","IOB"],"ipos":["India Post Payments Bank","IPPB"],"jaka":["Jammu & Kashmir Bank"],"jiop":["Jio Payments Bank"],"jsfb":["Jana Small Finance Bank"],"karb":["Karnataka Bank"],"kbkb":["KB Kookmin Bank"],"kkbk":["Kotak Mahindra Bank","Kotak"],"koex":["Hana Bank"],"kvbl":["Karur Vysya Bank"],"mahb":["Bank of Maharashtra","BOM"],"mhcb":["Mizuho Bank"],"mshq":["Mashreq Bank"],"nbad":["First Abu Dhabi Bank"],"nesf":["slice Small Finance Bank"],"nosc":["Scotiabank"],"ntbl":["Nainital Bank"],"psib":["Punjab & Sind Bank"],"punb":["Punjab National Bank","PNB"],"qnba":["Qatar National Bank"],"rabo":["Rabobank"],"ratn":["RBL Bank","RBL"],"sabr":["Sberbank"],"sbin":["State Bank of India","SBI"],"sbld":["Sonali Bank"],"scbl":["Standard Chartered Bank","StanChart"],"shbk":["Shinhan Bank"],"sibl":["South Indian Bank"],"smbc":["Sumitomo Mitsui Banking Corporation"],"smcb":["Shivalik Small Finance Bank"],"soge":["Société Générale"],"stcb":["SBM Bank India"],"sury":["Suryoday Small Finance Bank"],"tmbl":["Tamilnad Mercantile Bank"],"ubin":["Union Bank of India","Union"],"ucba":["UCO Bank"],"ujvn":["Ujjivan Small Finance Bank"],"unba":["Unity Small Finance Bank"],"uovb":["United Overseas Bank"],"utib":["Axis Bank","Axis"],"utks":["Utkarsh Small Finance Bank"],"yesb":["YES Bank","Yes"]};
@@ -31,7 +57,8 @@
     return bank.concat(state.manual || []).map(t => {
       const f = fix[t.key] || {};
       if (f.gone) return null;
-      return { ...t, own: f.own ?? !!t.own, cat: f.cat || rules[t.who.toLowerCase()] || t.cat || (t.out ? categoryOf(t.who) : "Income"), note: f.note || t.note || "" };
+      const who = f.who || t.who;
+      return { ...t, who, own: f.own ?? !!t.own, cat: f.cat || (placeholder(who) ? "" : rules[who.toLowerCase()]) || t.cat || (t.out ? categoryOf(who) : "Income"), note: f.note || t.note || "" };
     }).filter(Boolean).sort((a, b) => b.time - a.time);
   }
 
@@ -198,5 +225,5 @@
     } catch (e) { return { error: e.message }; }
   }
 
-  root.Logic = { bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
+  root.Logic = { placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);

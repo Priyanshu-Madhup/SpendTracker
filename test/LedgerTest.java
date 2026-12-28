@@ -37,6 +37,8 @@ public class LedgerTest {
         check(Ledger.build(Arrays.asList(d, e), "").size() == 2, "two real payments kept");
         Ledger.Tx own = sms("VM-HDFCBK-S", "Rs.700 debited from A/c XX1111 to ASHA RAO. Ref 600000000006", t);
         check(Ledger.build(Arrays.asList(own), "Asha Rao").get(0).own, "owner name");
+        check(Ledger.unnamed("Payment") && Ledger.unnamed("UPI 600000000007") && !Ledger.unnamed("Chai Point"), "unnamed payee");
+        check(Ledger.categorised("Chai Point") && !Ledger.categorised("Ravi Kumar"), "category from name");
         System.out.println(failed == 0 ? "ALL PASS" : failed + " failed");
         if (failed > 0) System.exit(1);
     }

@@ -4,9 +4,9 @@
 set -e
 cd "$(dirname "$0")"
 JAR=/usr/lib/android-sdk/platforms/android-23/android.jar
-rm -rf out && mkdir -p out/classes out/test
-VERSION=${VERSION:-4}
-NATIVE=4 # raise to the new VERSION whenever src/ or the manifest changes: those need a new APK
+rm -rf out && mkdir -p out/classes out/test out/gen
+VERSION=${VERSION:-22}
+NATIVE=22 # raise to the new VERSION whenever src/ or the manifest changes: those need a new APK
 node test/logic.test.js
 javac --release 8 -d out/test src/com/priyanshu/spend/Ledger.java test/LedgerTest.java
 java -cp out/test LedgerTest
@@ -15,11 +15,12 @@ mkdir -p out/web && cp assets/* out/web/ && echo "$VERSION" > out/web/version.tx
 # installed apps refuse any one file of 1 MiB or more
 for f in out/web/*; do [ "$(wc -c < "$f")" -lt 1048576 ] || { echo "$f is too large"; exit 1; }; done
 (cd out/web && zip -q ../web.zip *)
-javac --release 8 -classpath "$JAR" -d out/classes src/com/priyanshu/spend/*.java
+aapt package -f -m -M AndroidManifest.xml -S res -I "$JAR" -J out/gen
+javac --release 8 -classpath "$JAR" -d out/classes src/com/priyanshu/spend/*.java out/gen/com/priyanshu/spend/R.java
 dalvik-exchange --dex --min-sdk-version=26 --output=out/classes.dex out/classes
 KS=${KEYSTORE:-debug.keystore}
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Spend Tracker"
-mkdir -p out/lite && grep -v READ_SMS AndroidManifest.xml > out/lite/AndroidManifest.xml
+mkdir -p out/lite && grep -vE '(READ|RECEIVE)_SMS' AndroidManifest.xml > out/lite/AndroidManifest.xml
 for v in SpendTracker SpendTracker-share-only; do
   M=AndroidManifest.xml
   [ "$v" = SpendTracker-share-only ] && M=out/lite/AndroidManifest.xml

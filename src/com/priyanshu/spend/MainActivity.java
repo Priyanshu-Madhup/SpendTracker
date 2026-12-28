@@ -6,7 +6,6 @@ import android.app.KeyguardManager;
 import android.content.*;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -37,7 +36,9 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final String REPO = "Priyanshu-Madhup/SpendTracker";
     private static final String RELAY = "https://ai-relay-production-5aee35ed.up.railway.app";
-    private static final int ASK_SMS = 1, UNLOCK = 2;
+    private static final int ASK_SMS = 1, UNLOCK = 2, ASK_ALERTS = 3;
+    private static final String RECEIVE = "android.permission.RECEIVE_SMS", POST = "android.permission.POST_NOTIFICATIONS";
+    private static MainActivity shown;
     private SharedPreferences store;
     private WebView web;
     private boolean canAskSms, unlocked, asking;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
         loadScreens();
 
         if (canAskSms && !smsGranted() && !store.getBoolean("asked", false)) askSms();
+        else if (canAskSms && smsGranted() && !alertsOn() && !store.getBoolean("askedAlerts", false)) askAlerts();
     }
 
     @Override protected void onStart() {
@@ -92,9 +94,27 @@ public class MainActivity extends Activity {
         else finish();
     }
 
-    @Override protected void onResume() { super.onResume(); reload(); }
+    @Override protected void onResume() { super.onResume(); shown = this; reload(); }
+    @Override protected void onPause() { super.onPause(); shown = null; }
+
+    /** A reply typed while the app is on screen shows at once. */
+    static void replied() { if (shown != null) shown.reload(); }
+
+    private boolean granted(String permission) { return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED; }
+
+    private boolean alertsOn() {
+        return granted(RECEIVE) && (android.os.Build.VERSION.SDK_INT < 33 || granted(POST));
+    }
+
+    private void askAlerts() {
+        store.edit().putBoolean("askedAlerts", true).apply();
+        requestPermissions(new String[]{RECEIVE, POST}, ASK_ALERTS);
+    }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); reload(); }
-    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { reload(); }
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == ASK_SMS && smsGranted() && !alertsOn() && !store.getBoolean("askedAlerts", false)) askAlerts();
+        reload();
+    }
     @Override public void onBackPressed() { web.evaluateJavascript("window.back && window.back()", null); }
 
     private void reload() { if (web != null) web.evaluateJavascript("window.reload && window.reload()", null); }
@@ -139,30 +159,7 @@ public class MainActivity extends Activity {
     }
 
     private String collect(String owner) throws JSONException {
-        List<Ledger.Tx> raw = new ArrayList<Ledger.Tx>();
-        if (canAskSms && smsGranted()) {
-            long from = System.currentTimeMillis() - 400L * 86400000L;
-            try {
-                Cursor c = getContentResolver().query(Uri.parse("content://sms/inbox"),
-                        new String[]{"address", "body", "date"}, "date > ?", new String[]{String.valueOf(from)}, "date DESC");
-                if (c != null) {
-                    while (c.moveToNext()) {
-                        String bank = Ledger.bankOfSender(c.getString(0));
-                        if (bank == null) continue;
-                        Ledger.Tx x = Ledger.parse(c.getString(1), bank, c.getLong(2));
-                        if (x != null) { x.sms = true; raw.add(x); }
-                    }
-                    c.close();
-                }
-            } catch (RuntimeException e) { /* messages unreadable: show what else there is */ }
-        }
-        JSONArray a = sharedList();
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject o = a.optJSONObject(i);
-            if (o == null) continue;
-            Ledger.Tx x = Ledger.parse(o.optString("m"), null, o.optLong("t"));
-            if (x != null) raw.add(x);
-        }
+        List<Ledger.Tx> raw = Inbox.read(this);
         JSONArray out = new JSONArray();
         for (Ledger.Tx x : Ledger.build(raw, owner)) {
             JSONObject o = new JSONObject().put("key", x.key).put("time", x.time).put("amt", x.amt).put("out", x.out)
@@ -293,7 +290,7 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface public String load() { return store.getString("state", "{}"); }
-        @JavascriptInterface public void save(String s) { store.edit().putString("state", s).apply(); unlocked = true; }
+        @JavascriptInterface public void save(String s) { store.edit().putString("state", s).apply(); if (!asking) unlocked = true; }
         @JavascriptInterface public String transactions(String owner) {
             try { return collect(owner); } catch (JSONException e) { return "[]"; }
         }
@@ -303,6 +300,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean canReadSms() { return canAskSms; }
         @JavascriptInterface public boolean hasSms() { return canAskSms && smsGranted(); }
         @JavascriptInterface public void askSms() { onUi(new Runnable() { public void run() { MainActivity.this.askSms(); } }); }
+        @JavascriptInterface public boolean alertsOn() { return MainActivity.this.alertsOn(); }
+        @JavascriptInterface public void askAlerts() {
+            onUi(new Runnable() { public void run() {
+                // Android stops showing the question after two refusals: then only the settings page works.
+                if (store.getBoolean("askedAlerts", false))
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                else MainActivity.this.askAlerts();
+            } });
+        }
+        @JavascriptInterface public String takeReplies() { return ReplyReceiver.take(MainActivity.this); }
         @JavascriptInterface public boolean canLock() { return ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure(); }
         @JavascriptInterface public String version() { return String.valueOf(screensVersion()); }
         @JavascriptInterface public void ready() { ready = true; }

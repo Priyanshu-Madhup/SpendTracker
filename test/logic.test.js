@@ -31,4 +31,17 @@ assert.ok(L.query(data, { table: "transactions", group_by: ["bank"], aggregate: 
 assert.ok(L.query(data, { table: "__proto__" }).error);
 assert.ok(L.query(data, { table: "transactions", where: [["acct", "=", "1111"]] }).error);
 assert.ok(L.query(data, { table: "transactions", where: [["date", "constructor", 1]] }).error);
+assert.deepStrictEqual(L.reply("Food", { who: "Payment" }), { cat: "Food" });
+assert.deepStrictEqual(L.reply("Chai Point", { who: "Payment" }), { who: "Chai Point", cat: "Food" });
+assert.deepStrictEqual(L.reply("shopping, new shoes", { who: "Ravi" }), { note: "new shoes", cat: "Shopping" });
+assert.deepStrictEqual(L.reply("food lunch", { who: "Ravi" }), { note: "lunch", cat: "Food" });
+// the phone's copy of the category words must match the screens'
+const java = require("fs").readFileSync(__dirname + "/../src/com/priyanshu/spend/Ledger.java", "utf8");
+const words = require("fs").readFileSync(__dirname + "/../assets/logic.js", "utf8").match(/const CATS = \{[\s\S]*?\n  \};/)[0].match(/\/.*\/i,/g);
+assert.strictEqual(words.length, 10);
+for (const w of words) assert.ok(java.includes(JSON.stringify(w.slice(1, -3))), "Ledger.java is missing " + w);
+const spent = (who, out = true) => L.merge([{ key: "k", time: Date.now(), amt: 10, out, own: false, bank: "SBI", acct: "1", who }], { manual: [], rules: { payment: "Food", "ravi@ybl": "Bills" } })[0];
+assert.ok(L.needsDetail(spent("Payment")), "placeholder ignores old rules");
+assert.ok(!L.needsDetail(spent("ravi@ybl")) && !L.needsDetail(spent("swiggy@ybl")) && !L.needsDetail(spent("Chai Point")));
+assert.ok(L.needsDetail(spent("Ravi Kumar")) && L.needsDetail(spent("Money in", false)) && !L.needsDetail(spent("Ravi Kumar", false)));
 console.log("logic ok");

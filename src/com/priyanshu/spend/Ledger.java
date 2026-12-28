@@ -48,6 +48,31 @@ public final class Ledger {
         return null;
     }
 
+    // The same words assets/logic.js sorts into categories; test/logic.test.js checks that they match.
+    private static final String[] CATEGORY_WORDS = {
+        "swiggy|zomato|cafe|hotel|restaurant|food|pizza|domino|kfc|mcdonald|bakery|tea|chai|hospitality|ice cream|biryani|mess|canteen|juice",
+        "blinkit|zepto|instamart|bigbasket|dmart|supermarket|grocer|kirana|mart\\b|provision",
+        "uber|ola\\b|rapido|metro|irctc|bmtc|petrol|fuel|hpcl|iocl|bpcl|fastag|redbus|indigo|air india",
+        "amazon|flipkart|myntra|ajio|meesho|nykaa|decathlon|croma|reliance|store|fashion",
+        "airtel|jio|vodafone|\\bvi\\b|electric|bescom|broadband|recharge|water|gas|insurance|rent\\b",
+        "netflix|spotify|prime video|hotstar|youtube|bookmyshow|pvr|inox|steam|game",
+        "pharm|medical|apollo|hospital|clinic|lab\\b|diagnostic",
+        "college|university|school|course|udemy|coursera|book",
+        "openrouter|openai|anthropic|claude|github|vercel|google cloud|aws|azure|railway|hostinger|domain",
+        "atm|cash|withdraw",
+    };
+
+    /** No real name in the alert: the placeholder, a UPI ID or just a reference number. */
+    public static boolean unnamed(String who) {
+        return who.equals("Payment") || who.equals("Money in") || who.contains("@") || who.matches(".*\\d{6,}.*");
+    }
+
+    /** True if the payee name alone says which category this is. */
+    public static boolean categorised(String who) {
+        for (String words : CATEGORY_WORDS) if (p(words).matcher(who).find()) return true;
+        return false;
+    }
+
     private static double num(String s) {
         try { return Double.parseDouble(s.replace(",", "")); } catch (NumberFormatException e) { return -1; }
     }

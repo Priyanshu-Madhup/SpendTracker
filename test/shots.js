@@ -15,7 +15,11 @@ const out = process.argv[2] || "shots";
     for (let i = 0; i < 6; i++) list.push({ key: "s" + i, time: now - i * day * 30 - day, amt: 30000, out: false, own: false, who: "Salary", bank: "HDFC", acct: "1111", balance: -1, copies: 1 });
     list.push({ key: "t", time: now - 3 * day, amt: 5000, out: true, own: true, who: "Self", bank: "HDFC", acct: "1111", toBank: "SBI", toAcct: "2222", balance: -1, copies: 2 });
     let state = JSON.stringify({ budget: 20000, catBudget: { Food: 3000, Shopping: 2500 }, goals: [{ name: "New laptop", target: 90000, saved: 34000 }], light: location.hash === "#light" });
-    window.Native = { load: () => state, save: s => (state = s), transactions: () => JSON.stringify(list), canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
+    window.Native = { load: () => state, save: s => (state = s), transactions: () => JSON.stringify([...list,
+        { key: "u1", time: Date.now() - 60000, amt: 320, out: true, own: false, bank: "SBI", acct: "2222", ref: "", who: "Payment", balance: -1, copies: 1 },
+        { key: "u2", time: Date.now() - 120000, amt: 150, out: true, own: false, bank: "SBI", acct: "2222", ref: "", who: "Payment", balance: -1, copies: 1 }]),
+      alertsOn: () => false, askAlerts() {},
+      takeReplies: () => { const r = window.replied ? "[]" : JSON.stringify([{ key: "u2", text: "Food, lunch", at: Date.now() }]); window.replied = true; return r; }, canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
       const b = JSON.parse(body);
       if (b.question === "And food?" && !window.dropped) { window.dropped = true; return window.aiDone(p, 0, "{}"); }
       if (!b.rounds.length) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
@@ -31,6 +35,13 @@ const out = process.argv[2] || "shots";
     await page.screenshot({ path: `${out}/${tab}.png` });
   }
   await page.click('nav [data-tab="home"]');
+  await page.screenshot({ path: `${out}/bell.png` });
+  await page.click(".bell");
+  await page.waitForTimeout(500);
+  console.log("waiting:", await page.$$eval("#sheet .item", e => e.length));
+  await page.screenshot({ path: `${out}/notices.png` });
+  await page.click('#sheet .btn:has-text("Close")');
+  await page.waitForTimeout(400);
   await page.click('[data-act="pickMonth"]');
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${out}/months.png` });

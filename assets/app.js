@@ -8,14 +8,28 @@ const short = n => (n >= 1e5 ? (n / 1e5).toFixed(1) + "L" : n >= 1e3 ? (n / 1e3)
 const label = k => new Date(Math.floor(k / 12), k % 12, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 const date = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], chats: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
+const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], chats: [], answered: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
 const ai = { busy: false, log: [] };
 let bank = [], tx = [], tab = "home", at = L.monthKey(Date.now()), filter = "All", query = "";
 
 const save = () => N.save(JSON.stringify(state));
 function refresh() {
   bank = JSON.parse(N.transactions(state.owner));
+  takeReplies();
   tx = L.merge(bank, state);
+}
+/* Answers typed into notifications are saved like any other correction. */
+function takeReplies() {
+  const replies = N.takeReplies ? JSON.parse(N.takeReplies()) : [];
+  for (const r of replies) {
+    const t = L.merge(bank, state).find(x => x.key === r.key);
+    if (!t) continue;
+    const change = L.reply(r.text, t);
+    state.fix[r.key] = { ...state.fix[r.key], ...change };
+    if (change.cat) for (const who of [t.who, change.who]) if (who && !L.placeholder(who)) state.rules[who.toLowerCase()] = change.cat;
+    state.answered = [{ key: r.key, text: r.text, at: r.at }, ...(state.answered || [])].slice(0, 30);
+  }
+  if (replies.length) save();
 }
 function toast(s) {
   $("toast").textContent = s;
@@ -162,8 +176,9 @@ function render(animate) {
   document.documentElement.className = (state.light ? "light " : "") + (state.hide ? "hide" : "");
   N.theme(state.light);
   const title = TABS.find(t => t[0] === tab)[1];
+  const open = tab === "home" ? waiting().length : 0;
   $("top").innerHTML = `<div><small>Spend Tracker</small><h1>${tab === "home" ? "Overview" : title}</h1></div>
-    ${tab === "settings" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><button class="when" data-act="pickMonth" aria-label="Choose month and year">${label(at)}</button><button data-act="month" data-d="1">›</button></div>`}`;
+    <div class="tools">${tab === "settings" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><button class="when" data-act="pickMonth" aria-label="Choose month and year">${label(at)}</button><button data-act="month" data-d="1">›</button></div>`}${tab === "home" ? `<button class="bell" data-act="notices" aria-label="Notifications">${BELL}${open ? `<i>${open > 9 ? "9+" : open}</i>` : ""}</button>` : ""}</div>`;
   $("view").className = "";
   $("fab").hidden = tab === "insights" || tab === "settings";
   charts = {};
@@ -326,7 +341,19 @@ function pair() {
   if (!N.aiReady()) N.setAi("", Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
 }
 
+const BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3.5h16L18 13V9a6 6 0 0 0-6-6zm-2.2 15a2.3 2.3 0 0 0 4.4 0z"/></svg>';
+/* Payments of the last 30 days that still need a name or a category. */
+const waiting = () => tx.filter(t => t.time > Date.now() - 30 * 86400000 && L.needsDetail(t) && !["cat", "who", "note"].some(k => state.fix[t.key]?.[k]));
+
 const actions = {
+  notices() {
+    const list = waiting(), done = (state.answered || []).map(a => ({ ...a, t: tx.find(t => t.key === a.key) })).filter(a => a.t);
+    const off = N.alertsOn && N.canReadSms() && !N.alertsOn();
+    sheet("Notifications", `${off ? '<p class="soft">Get asked about unnamed payments as they happen, and answer from the notification.</p><button class="btn" data-act="alerts">Turn on</button>' : ""}
+      <h3>Need a name or category</h3>${list.length ? list.map(row).join("") : '<p class="soft">Nothing waiting.</p>'}
+      ${done.length ? `<h3>Answered from notifications</h3>${done.map(a => `<div class="item tap" data-act="open" data-key="${esc(a.key)}"><div><b>${esc(a.text)}</b><span class="soft">${money(a.t.amt)} · ${when(a.at)}</span></div></div>`).join("")}` : ""}`);
+  },
+  alerts() { N.askAlerts(); close(); },
   chartOpen(d) { charts[d.id].open(picked[d.id]); },
   slice(d) {
     const cats = L.month(tx, at, Date.now()).cats, c = cats[+d.i][0];
@@ -358,7 +385,7 @@ const actions = {
       <div class="cats">${[...new Set([...L.NAMES, t.cat])].map(c => `<button class="chip ${c === t.cat ? "on" : ""}" data-act="pick" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>
       <input type="hidden" id="cat" value="${esc(t.cat)}"><input id="note" placeholder="Add a note" value="${esc(t.note)}">`,
       () => {
-        if (val("cat") !== t.cat) { fix(t.key, { cat: val("cat") }); state.rules[t.who.toLowerCase()] = val("cat"); }
+        if (val("cat") !== t.cat) { fix(t.key, { cat: val("cat") }); if (!L.placeholder(t.who)) state.rules[t.who.toLowerCase()] = val("cat"); }
         fix(t.key, { note: val("note") });
         done();
       },
