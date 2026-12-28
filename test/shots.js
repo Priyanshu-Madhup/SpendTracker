@@ -17,6 +17,7 @@ const out = process.argv[2] || "shots";
     let state = JSON.stringify({ budget: 20000, catBudget: { Food: 3000, Shopping: 2500 }, goals: [{ name: "New laptop", target: 90000, saved: 34000 }], light: location.hash === "#light" });
     window.Native = { load: () => state, save: s => (state = s), transactions: () => JSON.stringify(list), canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
       const b = JSON.parse(body);
+      if (b.question === "And food?" && !window.dropped) { window.dropped = true; return window.aiDone(p, 0, "{}"); }
       if (!b.rounds.length) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
       const top = b.rounds[0].results[0].rows[0];
       window.aiDone(p, 200, JSON.stringify({ answer: `Your highest single expense was ₹${top.amount} to ${top.payee}.`, show: [top.id], chart: { table: "transactions", where: [["type", "=", "expense"]], group_by: ["category"], aggregate: [["sum", "amount", "total"]], order_by: [["total", "desc"]], limit: 5 } }));
@@ -61,7 +62,8 @@ const out = process.argv[2] || "shots";
   console.log("reopened messages:", await page.$$eval("#log .msg", e => e.length), "cards:", await page.$$eval("#log .cards .item", e => e.length));
   await page.fill("#question", "And food?");
   await page.press("#question", "Enter");
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(6000);
+  console.log("after a dropped connection:", await page.$$eval("#log .turn .msg", e => e.at(-1).textContent));
   console.log("messages:", await page.$$eval("#log .msg", m => m.length));
   await page.click('[data-act="leaveChat"]');
   await page.click('nav [data-tab="home"]');

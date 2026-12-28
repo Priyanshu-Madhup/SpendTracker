@@ -480,6 +480,13 @@ window.aiDone = (path, status, json) => {
     drawChat();
     return sendJob();
   }
+  /* A dropped connection gets one more try before the chat shows an error. */
+  if (status === 0 && path === "/ask" && ai.job && !ai.job.retried) {
+    ai.job.retried = true;
+    stage("Reconnecting", "Trying again", "Still working");
+    drawChat();
+    return setTimeout(sendJob, 1500);
+  }
   ai.busy = false;
   const say = (text, extra) => { ai.log.push({ me: false, text, ...extra, pos: 0, fresh: true, looked: path === "/ask" && ai.job ? ai.job.rounds.reduce((n, x) => n + x.queries.length, 0) : 0 }); keep(); };
   if (status !== 200) say(r.error || "Could not reach the AI service");
