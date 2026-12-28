@@ -1,0 +1,60 @@
+// Screenshots of every screen with made-up data: node test/shots.js <folder>
+const { chromium } = require("playwright");
+const path = require("path");
+const out = process.argv[2] || "shots";
+(async () => {
+  const browser = await chromium.launch({ args: ["--allow-file-access-from-files"] });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(() => {
+    const now = Date.now(), day = 864e5;
+    const names = ["Swiggy", "Uber", "Amazon", "Chai Point", "Airtel recharge", "Netflix", "Apollo Pharmacy", "Zepto"];
+    const list = [];
+    for (let i = 0; i < 70; i++) list.push({ key: "k" + i, time: now - i * day * 2.4, amt: 60 + (i * 137) % 1400, out: true, own: false, who: names[i % 8], bank: i % 3 ? "HDFC" : "SBI", acct: i % 3 ? "1111" : "2222", ref: "", balance: i < 3 ? 18250 + i : -1, copies: 1 });
+    for (let i = 0; i < 6; i++) list.push({ key: "s" + i, time: now - i * day * 30 - day, amt: 30000, out: false, own: false, who: "Salary", bank: "HDFC", acct: "1111", balance: -1, copies: 1 });
+    list.push({ key: "t", time: now - 3 * day, amt: 5000, out: true, own: true, who: "Self", bank: "HDFC", acct: "1111", toBank: "SBI", toAcct: "2222", balance: -1, copies: 2 });
+    let state = JSON.stringify({ budget: 20000, catBudget: { Food: 3000, Shopping: 2500 }, goals: [{ name: "New laptop", target: 90000, saved: 34000 }], light: location.hash === "#light" });
+    window.Native = { load: () => state, save: s => (state = s), transactions: () => JSON.stringify(list), canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p) => setTimeout(() => window.aiDone(p, 200, JSON.stringify({ answer: "Food was your largest category this month." })), 100) };
+  });
+  const url = "file://" + path.resolve(__dirname, "../assets/index.html");
+  await page.goto(url);
+  for (const tab of ["home", "activity", "insights", "plan", "more"]) {
+    await page.click(`nav [data-tab="${tab}"]`);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${out}/${tab}.png` });
+  }
+  await page.click('nav [data-tab="insights"]');
+  await page.click('[data-q="Review this month"]');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${out}/ai.png` });
+  await page.waitForTimeout(500);
+  const chart = await page.$('svg[data-chart="six"]');
+  await chart.scrollIntoViewIfNeeded();
+  const b = await chart.boundingBox();
+  await page.mouse.move(b.x + 5, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.75, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  console.log("slide:", await page.textContent("#read-six"));
+  await page.waitForTimeout(400);
+  console.log("selected bar opacity:", await page.$eval('svg[data-chart="six"] .bar:not(.dim)', e => getComputedStyle(e).opacity));
+  await page.screenshot({ path: `${out}/scrub.png` });
+  await page.click('[data-act="cat"]');
+  await page.screenshot({ path: `${out}/slice.png` });
+  await page.click('[data-act="seeCat"]');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/list.png` });
+  await page.click('[data-act="close"]');
+  await page.waitForTimeout(400);
+  await page.click('nav [data-tab="activity"]');
+  await page.click("#list .item");
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/sheet.png` });
+  await page.goto("about:blank");
+  await page.goto(url + "#light");
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${out}/light.png` });
+  console.log(errors.length ? errors : "no page errors");
+  await browser.close();
+})();

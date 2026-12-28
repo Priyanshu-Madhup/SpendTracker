@@ -1,0 +1,8 @@
+out/
+shots/
+*.keystore
+*.apk
+*.zip
+SIGNING_KEY.txt
+*.p12
+*.pem

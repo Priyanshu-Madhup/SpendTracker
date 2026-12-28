@@ -1,0 +1,71 @@
+:root{--bg:#000;--card:#0d0d0d;--line:#222;--ink:#fff;--soft:#8c8c8c;--fill:#1a1a1a}
+.light{--bg:#f5f5f5;--card:#fff;--line:#e4e4e4;--ink:#000;--soft:#6b6b6b;--fill:#ececec}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 Roboto,system-ui,sans-serif;padding:0 0 96px;user-select:none;transition:background .3s,color .3s}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 8px}
+header h1{font-size:24px;font-weight:700;letter-spacing:-.5px}
+header small{display:block;color:var(--soft);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
+.months{display:flex;align-items:center;gap:4px;background:var(--fill);border-radius:99px;padding:3px}
+.months span{font-size:13px;min-width:68px;text-align:center}
+.months button{width:30px;height:30px;border-radius:50%;border:0;background:none;color:var(--ink);font-size:18px}
+main{padding:8px 16px}
+main.in>*{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+main.in>*:nth-child(2){animation-delay:.06s}main.in>*:nth-child(3){animation-delay:.12s}main.in>*:nth-child(4){animation-delay:.18s}main.in>*:nth-child(n+5){animation-delay:.24s}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;margin-bottom:12px}
+.hero{background:var(--ink);color:var(--bg);border:0}
+.hero .label,.hero .soft{color:var(--bg);opacity:.62}
+.label{font-size:12px;color:var(--soft);letter-spacing:1.2px;text-transform:uppercase}
+.big{font-size:40px;font-weight:700;letter-spacing:-1.5px;font-variant-numeric:tabular-nums;margin:2px 0}
+.mid{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.soft{color:var(--soft);font-size:13px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.split{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h2{font-size:15px;margin:2px 0 12px}
+.item{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);animation:rise .35s both}
+.item:last-child{border:0}
+.item>div{flex:1;min-width:0}
+.item b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.item em.own{color:var(--soft);font-weight:500}
+.dot{flex:none!important;width:40px;height:40px;border-radius:50%;background:var(--fill);display:flex;align-items:center;justify-content:center;font-weight:700}
+.dot.in{background:var(--ink);color:var(--bg)}
+.track{height:7px;border-radius:9px;background:var(--fill);overflow:hidden;margin-top:6px}
+.track i{display:block;height:100%;background:var(--ink);border-radius:9px;transform-origin:left;animation:grow .9s cubic-bezier(.2,.8,.2,1) both}
+@keyframes grow{from{transform:scaleX(0)}}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--soft);font-size:10px}
+.bar{fill:var(--ink);transform-box:fill-box;transform-origin:bottom;animation:up .7s cubic-bezier(.2,.8,.2,1) both}
+.bar.dim{fill:var(--soft);opacity:.45}
+@keyframes up{from{transform:scaleY(0)}}
+.arc{fill:none;stroke:var(--ink);stroke-width:14;animation:draw 1s ease-out both;transition:stroke-width .2s,opacity .2s}
+.arc.sel{stroke-width:21;opacity:1}
+.arc.faded{opacity:.14}
+svg[data-chart]{touch-action:pan-y}
+.bar{transition:opacity .15s}
+.readout{display:flex;align-items:center;justify-content:space-between;min-height:46px;margin-bottom:8px}
+.readout b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.readout .chip{margin:0}
+.item.picked b{font-weight:800;text-decoration:underline;text-underline-offset:4px}
+main:not(.in) .bar,main:not(.in) .arc,main:not(.in) .track i,main:not(.in) .item{animation:none}
+@keyframes draw{from{stroke-dasharray:0 1000}}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;padding:8px 15px;font:inherit;font-size:13px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input,select,textarea{width:100%;background:var(--fill);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:13px;font:inherit;margin-bottom:10px;outline:0}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:14px;font:inherit;font-weight:700;background:var(--ink);color:var(--bg);margin-top:8px;transition:transform .12s}
+.btn.ghost{background:var(--fill);color:var(--ink)}
+button:active,.tap:active{transform:scale(.97)}
+nav{position:fixed;left:12px;right:12px;bottom:12px;display:flex;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:6px;z-index:2}
+nav button{flex:1;border:0;background:none;color:var(--soft);font:inherit;font-size:11px;padding:8px 0;border-radius:18px;transition:background .25s,color .25s}
+nav button.on{background:var(--ink);color:var(--bg);font-weight:700}
+#fab{position:fixed;right:20px;bottom:92px;width:56px;height:56px;border-radius:50%;border:1px solid var(--line);background:var(--ink);color:var(--bg);font-size:28px;z-index:2;box-shadow:0 8px 24px #0006}
+#shade{position:fixed;inset:0;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s;z-index:3}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:86vh;overflow:auto;background:var(--card);border-top:1px solid var(--line);border-radius:28px 28px 0 0;padding:22px 20px 28px;transform:translateY(105%);transition:transform .34s cubic-bezier(.2,.8,.2,1);z-index:4}
+.open #shade{opacity:1;pointer-events:auto}
+.open #sheet{transform:none}
+#toast{position:fixed;left:50%;bottom:104px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:99px;font-size:13px;transition:.25s;z-index:5;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.day{margin:14px 4px 6px;display:flex;justify-content:space-between}
+.empty{text-align:center;padding:36px 12px;color:var(--soft)}
+.hide .money{filter:blur(8px)}

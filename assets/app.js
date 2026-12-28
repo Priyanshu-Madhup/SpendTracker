@@ -1,0 +1,348 @@
+"use strict";
+const L = window.Logic, N = window.Native;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const inr = n => "₹" + Math.round(n).toLocaleString("en-IN");
+const money = (n, sign = "") => `<span class="money">${sign}${inr(Math.abs(n))}</span>`;
+const short = n => (n >= 1e5 ? (n / 1e5).toFixed(1) + "L" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(Math.round(n)));
+const label = k => new Date(Math.floor(k / 12), k % 12, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+const date = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
+let ai = { busy: false, question: "", answer: "" };
+let bank = [], tx = [], tab = "home", at = L.monthKey(Date.now()), filter = "All", query = "";
+
+const save = () => N.save(JSON.stringify(state));
+function refresh() {
+  bank = JSON.parse(N.transactions(state.owner));
+  tx = L.merge(bank, state);
+}
+function toast(s) {
+  $("toast").textContent = s;
+  $("toast").classList.add("on");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => $("toast").classList.remove("on"), 2200);
+}
+
+/* ---------- charts ---------- */
+let charts = {}, picked = {}, slice = null;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const paid = list => list.filter(t => t.out && !t.own);
+
+/* A bar chart that answers to a tap or a sideways slide. c: values, names, axis, hi, h, more, open */
+function bars(id, c) {
+  const { values, axis, hi, h = 110 } = c, max = Math.max(...values, 1), n = values.length, w = 320 / n;
+  charts[id] = c;
+  const on = picked[id] ?? hi;
+  return `<div class="readout" id="read-${id}">${readout(id)}</div><svg viewBox="0 0 320 ${h + 16}" data-chart="${id}">` + values.map((v, i) => {
+    const bh = v ? Math.max(3, v / max * h) : 2;
+    return `<rect class="bar ${on === -1 || i === on ? "" : "dim"}" style="animation-delay:${i * (0.4 / n)}s" x="${i * w + w * 0.18}" y="${h - bh}" width="${w * 0.64}" height="${bh}" rx="${Math.min(4, w * 0.3)}"/>` +
+      (axis[i] ? `<text x="${i * w + w / 2}" y="${h + 13}" text-anchor="middle">${axis[i]}</text>` : "");
+  }).join("") + "</svg>";
+}
+function readout(id) {
+  const c = charts[id], i = picked[id];
+  if (i === undefined) return '<span class="soft">Tap or slide across the bars</span>';
+  return `<div><b>${money(c.values[i])}</b><span class="soft">${esc(c.names[i])}</span></div>${c.values[i] ? `<button class="chip" data-act="chartOpen" data-id="${id}">${c.more}</button>` : ""}`;
+}
+function scrub(svg, x) {
+  const id = svg.dataset.chart, box = svg.getBoundingClientRect(), n = charts[id].values.length;
+  const i = Math.max(0, Math.min(n - 1, Math.floor((x - box.left) / box.width * n)));
+  if (picked[id] === i) return;
+  picked[id] = i;
+  svg.querySelectorAll(".bar").forEach((r, k) => r.classList.toggle("dim", k !== i));
+  $("read-" + id).innerHTML = readout(id);
+}
+
+/* The donut: the five largest categories and one arc for the rest. */
+function ring(cats, total) {
+  const R = 58, C = 2 * Math.PI * R;
+  const parts = cats.slice(0, 5).map(c => c[1]), rest = total - parts.reduce((s, v) => s + v, 0);
+  if (rest > 0.5) parts.push(rest);
+  const chosen = cats.findIndex(c => c[0] === slice), arc = chosen < 0 ? -1 : Math.min(chosen, 5);
+  let off = 0;
+  const arcs = parts.map((v, i) => {
+    const len = total ? v / total * C : 0, gap = parts.length > 1 ? 2.5 : 0;
+    const s = `<circle class="arc ${arc < 0 ? "" : i === arc ? "sel" : "faded"}" data-act="slice" data-i="${i}" r="${R}" cx="75" cy="75" opacity="${Math.max(0.18, 1 - i * 0.17)}" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 75 75)"/>`;
+    off += len;
+    return s;
+  }).join("");
+  const [name, value] = chosen < 0 ? ["spent", total] : cats[chosen];
+  return `<svg viewBox="0 0 150 150" style="max-width:210px;margin:auto"><circle r="${R}" cx="75" cy="75" fill="none" stroke="var(--fill)" stroke-width="14"/>${arcs}
+    <text x="75" y="74" text-anchor="middle" style="fill:var(--ink);font-size:19px;font-weight:700" class="money">₹${short(value)}</text>
+    <text x="75" y="91" text-anchor="middle">${esc(name)}${chosen < 0 ? "" : " · " + Math.round(value / total * 100) + "%"}</text></svg>`;
+}
+const track = f => `<div class="track"><i style="width:${Math.min(100, f * 100)}%"></i></div>`;
+
+/* ---------- rows ---------- */
+function row(t) {
+  const name = t.toBank ? `${t.bank} → ${t.toBank}` : t.own ? (t.out ? "To own account" : "From own account") : t.who;
+  return `<div class="item tap" data-act="open" data-key="${esc(t.key)}">
+    <span class="dot ${!t.out && !t.own ? "in" : ""}">${t.own ? "⇄" : esc((t.cat || "?")[0])}</span>
+    <div><b>${esc(name)}</b><span class="soft">${date(t.time)} · ${t.own ? "Transfer" : esc(t.cat)} · ${esc(t.bank)}</span></div>
+    <em class="${t.own ? "own" : ""}">${money(t.amt, t.own ? "" : t.out ? "−" : "+")}</em></div>`;
+}
+const empty = () => `<div class="card empty"><h2>No transactions yet</h2>
+  ${N.canReadSms() && !N.hasSms() ? '<button class="btn" data-act="allow">Allow bank SMS</button>' : ""}
+  <button class="btn ghost" data-act="paste">Paste a bank alert</button><button class="btn ghost" data-act="add">Add by hand</button></div>`;
+
+/* ---------- screens ---------- */
+const screens = {
+  home() {
+    const m = L.month(tx, at, Date.now()), prev = L.month(tx, at - 1, Date.now());
+    const change = prev.spent ? Math.round((m.spent - prev.spent) / prev.spent * 100) : null;
+    const left = state.budget - m.spent, daysLeft = m.days - m.gone + 1;
+    return `<div class="card hero"><div class="label">Spent this month</div><div class="big money" data-count="${m.spent}">${inr(m.spent)}</div>
+      <div class="soft">${change === null ? "No earlier month to compare" : `${change > 0 ? "▲" : "▼"} ${Math.abs(change)}% against all of last month`}</div></div>
+    <div class="pair"><div class="card"><div class="label">Income</div><div class="mid">${money(m.income)}</div></div>
+      <div class="card"><div class="label">Net saved</div><div class="mid">${money(m.saved, m.saved < 0 ? "−" : "")}</div><div class="soft">${m.rate === null ? "" : m.rate + "% of income"}</div></div></div>
+    ${state.budget ? `<div class="card tap" data-act="budget"><div class="split"><h2>Budget</h2><span class="soft">${money(m.spent)} of ${money(state.budget)}</span></div>${track(m.spent / state.budget)}
+      <div class="soft" style="margin-top:10px">${left < 0 ? `Over by ${money(left)}` : m.current ? `Safe to spend ${money(left / daysLeft)} a day` : `${money(left)} unused`}</div></div>`
+      : `<button class="btn ghost" style="margin:0 0 12px" data-act="budget">Set a monthly budget</button>`}
+    <div class="card"><div class="split"><h2>Daily spend</h2><span class="soft">avg ${money(m.perDay)}</span></div>
+      ${bars("daily", { values: m.daily, axis: m.daily.map((_, i) => (i % 5 === 0 ? i + 1 : "")), hi: m.current ? m.gone - 1 : -1, more: "See payments",
+        names: m.daily.map((_, i) => `${i + 1} ${label(at)}`),
+        open: i => listSheet(`${i + 1} ${label(at)}`, paid(m.list).filter(t => new Date(t.time).getDate() === i + 1)) })}</div>
+    ${m.list.length ? `<div class="card"><div class="split"><h2>Recent</h2><span class="soft tap" data-act="tab" data-tab="activity">See all</span></div>${m.list.slice(0, 5).map(row).join("")}</div>` : empty()}`;
+  },
+  activity() {
+    return `<input id="q" placeholder="Search payee, category, amount or note" value="${esc(query)}">
+      <div class="chips">${["All", "Expense", "Income", "Transfer"].map(f => `<button class="chip ${f === filter ? "on" : ""}" data-act="filter" data-f="${f}">${f}</button>`).join("")}</div>
+      <div id="list">${history()}</div>`;
+  },
+  insights() {
+    const m = L.month(tx, at, Date.now()), six = L.trend(tx, at, 6, Date.now());
+    return `<div class="card"><h2>Ask your money</h2>
+        <div class="chips">${["Review this month", "Where can I save?", "What changed from last month?"].map(q => `<button class="chip" data-act="ask" data-q="${q}">${q}</button>`).join("")}</div>
+        <input id="question" placeholder="Ask anything about your spending" maxlength="300"><button class="btn" data-act="ask">${ai.busy ? "Thinking…" : "Ask"}</button>
+        ${ai.answer ? `<p class="soft" style="margin-top:14px">${esc(ai.question)}</p><p style="white-space:pre-wrap;margin-top:6px">${esc(ai.answer)}</p>` : ""}
+        <button class="btn ghost" data-act="sortAi">Sort "Other" payees with AI</button><p class="soft" style="margin-top:10px">Uses your totals and recent payments, with payee names.</p></div>
+      <div class="card"><h2>Where it went</h2>${ring(m.cats, m.spent)}${m.cats.some(c => c[0] === slice) ? `<button class="btn" data-act="seeCat">See ${esc(slice)} payments</button>` : ""}
+        ${m.cats.map(([c, v]) => `<div class="item tap ${slice === c ? "picked" : ""}" data-act="cat" data-c="${esc(c)}"><div><div class="split"><b>${esc(c)}</b><span>${money(v)} · ${Math.round(v / m.spent * 100)}%</span></div>${track(v / m.cats[0][1])}</div></div>`).join("") || '<p class="soft">Nothing spent this month.</p>'}</div>
+      <div class="card"><h2>Six months of spending</h2>${bars("six", { values: six.map(x => x.spent), axis: six.map(x => label(x.key).split(" ")[0]), names: six.map(x => label(x.key)), hi: 5, more: "Open month",
+        open: i => { at = six[i].key; picked = {}; slice = null; scrollTo(0, 0); render(true); } })}</div>
+      <div class="pair"><div class="card"><div class="label">${m.current ? "Month-end forecast" : "Month total"}</div><div class="mid">${money(m.forecast)}</div></div>
+        <div class="card"><div class="label">Biggest spend</div><div class="mid">${m.biggest ? money(m.biggest.amt) : "–"}</div><div class="soft">${esc(m.biggest?.who.slice(0, 22) || "")}</div></div></div>
+      <div class="card"><h2>By weekday</h2>${bars("week", { values: m.weekday, axis: DAYS.map(d => d.slice(0, 3)), names: DAYS.map(d => `${d}s in ${label(at)}`), hi: m.weekday.indexOf(Math.max(...m.weekday)), h: 80, more: "See payments",
+        open: i => listSheet(`${DAYS[i]}s`, paid(m.list).filter(t => new Date(t.time).getDay() === i)) })}</div>
+      <div class="card"><h2>Top payees</h2>${m.merchants.slice(0, 5).map(x => `<div class="item tap" data-act="payee" data-name="${esc(x.name)}"><div><b>${esc(x.name)}</b><span class="soft">${x.n} payment${x.n > 1 ? "s" : ""}</span></div><em>${money(x.total)}</em></div>`).join("") || '<p class="soft">None yet.</p>'}</div>`;
+  },
+  plan() {
+    const m = L.month(tx, at, Date.now()), spent = Object.fromEntries(m.cats), rec = L.recurring(tx);
+    const budgets = Object.entries(state.catBudget);
+    return `<div class="card"><div class="split"><h2>Category budgets</h2><button class="chip" data-act="catBudget">Add</button></div>
+        ${budgets.map(([c, b]) => `<div class="item tap" data-act="catBudget" data-cat="${esc(c)}"><div><div class="split"><b>${esc(c)}</b><span class="soft">${money(spent[c] || 0)} / ${money(b)}</span></div>${track((spent[c] || 0) / b)}${(spent[c] || 0) > b ? '<span class="soft">Over budget</span>' : ""}</div></div>`).join("") || '<p class="soft">Cap what you spend on food, shopping and so on.</p>'}</div>
+      <div class="card"><div class="split"><h2>Savings goals</h2><button class="chip" data-act="goal">Add</button></div>
+        ${state.goals.map((g, i) => `<div class="item tap" data-act="goal" data-i="${i}"><div><div class="split"><b>${esc(g.name)}</b><span class="soft">${money(g.saved)} / ${money(g.target)}</span></div>${track(g.saved / g.target)}</div></div>`).join("") || '<p class="soft">Name a goal and track what you put aside.</p>'}</div>
+      <div class="card"><h2>Recurring payments</h2>${rec.map(r => `<div class="item"><div><b>${esc(r.who)}</b><span class="soft">Expected about ${date(r.next)}</span></div><em>${money(r.amt)}</em></div>`).join("") || '<p class="soft">Shows up once a payment repeats a month apart.</p>'}</div>`;
+  },
+  more() {
+    const acc = L.accounts(tx);
+    const sw = (k, text) => `<div class="item tap" data-act="toggle" data-k="${k}"><div><b>${text}</b></div><em>${state[k] ? "On" : "Off"}</em></div>`;
+    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item"><span class="dot">${esc(a.bank[0])}</span><div><b>${esc(a.bank)} ${a.acct ? "··" + esc(a.acct) : ""}</b><span class="soft">In ${money(a.in)} · Out ${money(a.out)}</span></div>
+        <em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">A balance is the last one an alert stated.</p></div>
+      <div class="card"><h2>Settings</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
+        <div class="item tap" data-act="owner"><div><b>My name on bank alerts</b><span class="soft">${esc(state.owner) || "Not set: used to spot own transfers"}</span></div></div></div>
+      <div class="card"><h2>Data</h2><button class="btn ghost" data-act="paste">Paste a bank alert</button><button class="btn ghost" data-act="csv">Export to spreadsheet (CSV)</button>
+        <button class="btn ghost" data-act="backup">Share a backup</button><button class="btn ghost" data-act="restore">Restore a backup</button></div>
+      <div class="card"><h2>Updates</h2><p class="soft">Version ${esc(N.version())}</p><button class="btn" data-act="update">Check for updates</button></div>`;
+  },
+};
+
+function history() {
+  const q = query.trim().toLowerCase();
+  const list = tx.filter(t => (q ? true : L.monthKey(t.time) === at) &&
+    (filter === "All" || filter === (t.own ? "Transfer" : t.out ? "Expense" : "Income")) &&
+    (!q || `${t.who} ${t.cat} ${t.amt} ${t.note} ${t.bank}`.toLowerCase().includes(q))).slice(0, 200);
+  if (!list.length) return q || filter !== "All" ? '<div class="empty">Nothing matches</div>' : empty();
+  const days = new Map();
+  for (const t of list) { const d = new Date(t.time).toDateString(); (days.get(d) || days.set(d, []).get(d)).push(t); }
+  return [...days].map(([d, l]) => `<div class="day soft"><span>${esc(d.slice(0, 10))}</span><span>${money(l.filter(t => t.out && !t.own).reduce((s, t) => s + t.amt, 0))} spent</span></div><div class="card">${l.map(row).join("")}</div>`).join("");
+}
+
+const TABS = [["home", "Home"], ["activity", "Activity"], ["insights", "Insights"], ["plan", "Plan"], ["more", "More"]];
+function render(animate) {
+  document.documentElement.className = (state.light ? "light " : "") + (state.hide ? "hide" : "");
+  N.theme(state.light);
+  const title = TABS.find(t => t[0] === tab)[1];
+  $("top").innerHTML = `<div><small>Spend Tracker</small><h1>${tab === "home" ? "Overview" : title}</h1></div>
+    ${tab === "more" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><span>${label(at)}</span><button data-act="month" data-d="1">›</button></div>`}`;
+  $("view").className = "";
+  $("fab").hidden = tab === "insights";
+  charts = {};
+  $("view").innerHTML = screens[tab]();
+  if (animate) { void $("view").offsetWidth; $("view").className = "in"; countUp(); }
+  $("nav").innerHTML = TABS.map(([k, n]) => `<button class="${k === tab ? "on" : ""}" data-act="tab" data-tab="${k}">${n}</button>`).join("");
+}
+function countUp() {
+  for (const el of document.querySelectorAll("[data-count]")) {
+    const to = +el.dataset.count, from = performance.now();
+    const step = now => {
+      const p = Math.max(0, Math.min(1, (now - from) / 800));
+      el.textContent = inr(to * (1 - (1 - p) ** 3));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+}
+
+/* ---------- bottom sheet ---------- */
+let onSubmit = null;
+const listSheet = (title, list) => sheet(title, `<p class="soft">${list.length} payment${list.length === 1 ? "" : "s"} · ${money(list.reduce((s, t) => s + t.amt, 0))}</p>${list.map(row).join("")}`);
+function sheet(title, body, submit, buttons = "") {
+  $("sheet").innerHTML = `<h2>${esc(title)}</h2>${body}${submit ? '<button class="btn" data-act="submit">Save</button>' : ""}${buttons}<button class="btn ghost" data-act="close">Close</button>`;
+  onSubmit = submit;
+  document.body.classList.add("open");
+}
+const close = () => document.body.classList.remove("open");
+const val = id => $(id).value.trim();
+const amount = id => Math.round(Math.max(0, Number(val(id).replace(/,/g, "")) || 0) * 100) / 100;
+const options = chosen => L.NAMES.map(c => `<option ${c === chosen ? "selected" : ""}>${c}</option>`).join("");
+const done = () => { save(); refresh(); close(); render(false); };
+const fix = (key, change) => { state.fix[key] = { ...state.fix[key], ...change }; };
+
+/* The app makes its own secret for your AI service the first time: nothing to type. */
+function pair() {
+  if (!N.aiReady()) N.setAi("", Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
+}
+
+const actions = {
+  chartOpen(d) { charts[d.id].open(picked[d.id]); },
+  slice(d) {
+    const cats = L.month(tx, at, Date.now()).cats, c = cats[+d.i][0];
+    slice = slice === c ? null : c;
+    render(false);
+  },
+  cat(d) { slice = slice === d.c ? null : d.c; render(false); },
+  seeCat() { listSheet(slice, paid(L.month(tx, at, Date.now()).list).filter(t => t.cat === slice)); },
+  payee(d) { listSheet(d.name, paid(L.month(tx, at, Date.now()).list).filter(t => t.who.toLowerCase() === d.name.toLowerCase())); },
+  tab(d) { picked = {}; slice = null; tab = d.tab; scrollTo(0, 0); render(true); },
+  month(d) { picked = {}; slice = null; at += +d.d; render(true); },
+  filter(d) { filter = d.f; render(false); },
+  open(d) {
+    const t = tx.find(x => x.key === d.key);
+    if (!t) return;
+    sheet(t.who, `<div class="big">${money(t.amt)}</div><p class="soft" style="margin-bottom:14px">${esc(new Date(t.time).toLocaleString("en-IN"))} · ${esc(t.bank)} ${esc(t.acct)}${t.ref ? " · Ref " + esc(t.ref) : ""}${t.copies > 1 ? ` · ${t.copies} alerts counted once` : ""}</p>
+      <select id="cat">${options(t.cat)}</select><input id="note" placeholder="Note" value="${esc(t.note)}">`,
+      () => {
+        if (val("cat") !== t.cat) { fix(t.key, { cat: val("cat") }); state.rules[t.who.toLowerCase()] = val("cat"); }
+        fix(t.key, { note: val("note") });
+        done();
+      },
+      `<button class="btn ghost" data-act="own" data-key="${esc(t.key)}">${t.own ? "Count as spending or income" : "Mark as own-account transfer"}</button>
+       <button class="btn ghost" data-act="remove" data-key="${esc(t.key)}">Delete</button>`);
+  },
+  own(d) { const t = tx.find(x => x.key === d.key); fix(d.key, { own: !t.own }); done(); },
+  remove(d) { fix(d.key, { gone: true }); done(); toast("Deleted"); },
+  add() {
+    sheet("Add by hand", `<input id="amt" inputmode="decimal" placeholder="Amount in ₹"><input id="who" placeholder="Paid to or received from">
+      <select id="kind"><option>Expense</option><option>Income</option></select><select id="cat">${options("Other")}</select>`, () => {
+      if (!amount("amt")) return toast("Enter an amount");
+      state.manual.push({ key: "m" + Date.now(), time: Date.now(), amt: amount("amt"), out: val("kind") === "Expense", who: val("who") || "Cash", cat: val("cat"), bank: "Cash", acct: "", balance: -1, copies: 1 });
+      at = L.monthKey(Date.now());
+      done();
+    });
+  },
+  paste() {
+    sheet("Paste a bank alert", '<textarea id="text" rows="5" placeholder="The whole SMS or mail text"></textarea>', () => {
+      if (!N.addText(val("text"))) return toast("No money movement found");
+      done(); toast("Added");
+    });
+  },
+  budget() { sheet("Monthly budget", `<input id="amt" inputmode="numeric" placeholder="Amount in ₹" value="${state.budget || ""}">`, () => { state.budget = amount("amt"); done(); }); },
+  catBudget(d) {
+    sheet("Category budget", `<select id="cat">${options(d.cat || "Food")}</select><input id="amt" inputmode="numeric" placeholder="Monthly cap in ₹ (0 removes)" value="${state.catBudget[d.cat] || ""}">`, () => {
+      if (amount("amt")) state.catBudget[val("cat")] = amount("amt"); else delete state.catBudget[val("cat")];
+      done();
+    });
+  },
+  goal(d) {
+    const g = state.goals[d.i];
+    sheet(g ? "Edit goal" : "New goal", `<input id="name" placeholder="Goal name" value="${esc(g?.name)}"><input id="target" inputmode="numeric" placeholder="Target in ₹" value="${g?.target || ""}">
+      <input id="saved" inputmode="numeric" placeholder="Saved so far in ₹" value="${g?.saved || ""}">`, () => {
+      if (!val("name") || !amount("target")) return toast("Give a name and a target");
+      const next = { name: val("name"), target: amount("target"), saved: amount("saved") };
+      if (g) state.goals[d.i] = next; else state.goals.push(next);
+      done();
+    }, g ? `<button class="btn ghost" data-act="dropGoal" data-i="${d.i}">Delete goal</button>` : "");
+  },
+  dropGoal(d) { state.goals.splice(d.i, 1); done(); },
+  owner() { sheet("Name as your bank writes it", `<input id="name" value="${esc(state.owner)}">`, () => { state.owner = val("name"); done(); }); },
+  toggle(d) {
+    if (d.k === "lock" && !state.lock && !N.canLock()) return toast("Set a screen lock on the phone first");
+    state[d.k] = !state[d.k]; save(); render(false);
+  },
+  allow() { N.askSms(); },
+  csv() { N.shareText("Spend Tracker export", L.csv(tx)); },
+  backup() { N.shareText("Spend Tracker backup", JSON.stringify({ state, shared: JSON.parse(N.shared()) })); },
+  restore() {
+    sheet("Restore a backup", '<textarea id="text" rows="6" placeholder="Paste the backup text"></textarea>', () => {
+      try {
+        const b = JSON.parse(val("text"));
+        if (!b.state || !Array.isArray(b.shared) || !Array.isArray(b.state.manual)) throw 0;
+        Object.assign(state, b.state);
+        N.setShared(JSON.stringify(b.shared));
+        done(); toast("Restored");
+      } catch (e) { toast("That is not a backup"); }
+    });
+  },
+  update() { toast("Checking…"); N.checkUpdate(); },
+  ask(d) {
+    const q = d.q || val("question");
+    if (!q || ai.busy) return;
+    pair();
+    ai = { busy: true, question: q, answer: "" };
+    render(false);
+    N.ai("/ask", JSON.stringify({ question: q, data: L.digest(tx, Date.now(), state.budget) }));
+  },
+  sortAi() {
+    pair();
+    const payees = [...new Set(tx.filter(t => t.out && !t.own && t.cat === "Other" && !/\d{5,}|@/.test(t.who)).map(t => t.who))].slice(0, 60);
+    if (!payees.length) return toast("Nothing left in Other");
+    toast("Sorting…");
+    N.ai("/categorize", JSON.stringify({ payees }));
+  },
+  submit() { onSubmit && onSubmit(); },
+  close,
+};
+
+document.addEventListener("click", e => {
+  if (e.target.id === "shade") return close();
+  if (e.target.id === "fab") return actions.add();
+  const el = e.target.closest("[data-act]");
+  if (el) return actions[el.dataset.act](el.dataset);
+  const chart = e.target.closest("[data-chart]");
+  if (chart) scrub(chart, e.clientX);
+});
+document.addEventListener("pointermove", e => {
+  const chart = e.buttons && e.target.closest("[data-chart]");
+  if (chart) scrub(chart, e.clientX);
+});
+document.addEventListener("input", e => { if (e.target.id === "q") { query = e.target.value; $("list").innerHTML = history(); } });
+
+/* called by the app */
+window.reload = () => { refresh(); render(false); };
+window.aiDone = (path, status, json) => {
+  let r = {};
+  try { r = JSON.parse(json); } catch (e) { /* not from our service */ }
+  ai.busy = false;
+  if (status !== 200) { toast(r.error || "Could not reach the AI service"); return render(false); }
+  if (path === "/ask") ai.answer = String(r.answer || "No answer");
+  else {
+    let n = 0;
+    for (const [who, cat] of Object.entries(r.categories || {})) if (L.NAMES.includes(cat) && cat !== "Other") { state.rules[who.toLowerCase()] = cat; n++; }
+    save(); refresh(); toast(`Sorted ${n} payee${n === 1 ? "" : "s"}`);
+  }
+  render(false);
+};
+window.back = () => { if (document.body.classList.contains("open")) close(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
+window.update = (code, tag) => {
+  if (code < 0) return toast("Could not check for updates");
+  if (!tag) return toast("You have the latest version");
+  sheet("Update available", `<p class="soft">Version ${esc(tag)} is ready. Download it, then open the file.</p>`, null, '<button class="btn" data-act="download">Download</button>');
+};
+actions.download = () => { N.download(); close(); };
+
+refresh();
+render(true);
+if (N.ready) N.ready();

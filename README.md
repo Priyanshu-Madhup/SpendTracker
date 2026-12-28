@@ -1,0 +1,23 @@
+# Spend Tracker
+
+Black and white expense tracker for Android, built from bank alerts. Java shell, screens in `assets/`, no third-party libraries.
+
+## Features
+Monthly overview, search and filters, categories, charts, budgets, savings goals, recurring payments, account balances,
+own-account transfer and duplicate detection, cash entries, CSV export, backup, app lock, light and dark themes, AI questions.
+
+## Build and release
+`sh build.sh` builds and tests. A push to `main` publishes a release; in the app, More → Check for updates.
+The workflow needs the repository secret `SIGNING_KEY` (base64 of the keystore). Never commit the keystore.
+
+## Updates
+The app checks the latest release when opened. Changes in `assets/` install by themselves, after a signature check
+against the app's own key. Changes in `src/` or the manifest need a new APK: set `NATIVE` in `build.sh`.
+
+## AI service
+`server/index.ts` runs as a Railway Function. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
+in Railway and attach a volume. The first app to ask is paired; change `PAIR_RESET` to pair again.
+
+## Installing
+The full build asks to read SMS. Play Protect in India can block that when installed from a browser or file manager;
+install from a computer with `adb install -r SpendTracker.apk`. The share-only build has no SMS permission.

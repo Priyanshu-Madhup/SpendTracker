@@ -1,0 +1,43 @@
+import com.priyanshu.spend.Ledger;
+import java.util.*;
+
+public class LedgerTest {
+    static int failed = 0;
+    static void check(boolean ok, String what) { if (!ok) { failed++; System.out.println("FAIL " + what); } }
+    static Ledger.Tx sms(String sender, String body, long t) {
+        Ledger.Tx x = Ledger.parse(body, Ledger.bankOfSender(sender), t);
+        if (x != null) x.sms = true;
+        return x;
+    }
+    public static void main(String[] args) {
+        long t = 1798400000000L, min = 60000;
+        Ledger.Tx a = sms("VM-HDFCBK-S", "Sent Rs.5,000.00\nFrom HDFC Bank A/C *1111\nTo ASHA RAO\nOn 27/12/26\nRef 600000000001\nNot You?", t);
+        Ledger.Tx b = sms("AD-SBIUPI-S", "Dear SBI User, your A/c X2222-credited by Rs.5000 on 27Dec26 transfer from ASHA RAO Ref No 600000000001 -SBI", t + min);
+        check(a != null && a.out && a.amt == 5000 && a.acct.equals("1111") && a.ref.equals("600000000001") && a.who.equals("ASHA RAO"), "hdfc sent");
+        check(b != null && !b.out && b.amt == 5000 && b.acct.equals("2222") && b.bank.equals("SBI"), "sbi credit");
+        Ledger.Tx c = sms("AD-SBIUPI-S", "Dear UPI user A/C X2222 debited by 250.0 on date 27Dec26 trf to Chai Point Refno 600000000002. -SBI", t + 2 * min);
+        check(c != null && c.out && c.amt == 250 && c.who.equals("Chai Point"), "sbi debit without Rs");
+        Ledger.Tx c2 = sms("VM-SBIINB-S", "Rs.250.00 debited from A/c XX2222 to Chai Point. UPI Ref 600000000002. Avl Bal Rs.1,234.50", t + 3 * min);
+        check(c2 != null && c2.amt == 250 && c2.balance == 1234.50, "balance");
+        List<Ledger.Tx> out = Ledger.build(Arrays.asList(a, b, c, c2), "");
+        check(out.size() == 2, "transfer joined and repeat removed, got " + out.size());
+        check(out.get(0).copies == 2 && !out.get(0).own, "repeat counted once");
+        check(out.get(1).own && "SBI".equals(out.get(1).toBank), "own transfer");
+
+        check(sms("VM-HDFCBK-S", "123456 is your OTP for Rs.500 debit", t) == null, "otp");
+        check(sms("VM-HDFCBK-S", "Rs.499 will be debited on 01-01-27 for AutoPay", t) == null, "future debit");
+        check(sms("VM-HDFCBK-S", "Txn of Rs.499 failed. Amount not debited", t) == null, "failed");
+        check(Ledger.bankOfSender("+919999999999") == null, "personal number ignored");
+        check(Ledger.bankOfSender("VM-SWIGGY-S") == null, "shop ignored");
+
+        Ledger.Tx i = sms("VM-ICICIB-S", "ICICI Bank Acct XX333 debited for Rs 90.00 on 27-Dec-26; Ravi Stores credited. UPI:600000000003.", t);
+        check(i != null && i.out && i.who.equals("Ravi Stores") && i.acct.equals("333"), "icici");
+        Ledger.Tx d = sms("VM-HDFCBK-S", "Rs.100 sent from A/c XX1111 to Kiran. Ref 600000000004", t);
+        Ledger.Tx e = sms("VM-HDFCBK-S", "Rs.100 sent from A/c XX1111 to Kiran. Ref 600000000005", t + min);
+        check(Ledger.build(Arrays.asList(d, e), "").size() == 2, "two real payments kept");
+        Ledger.Tx own = sms("VM-HDFCBK-S", "Rs.700 debited from A/c XX1111 to ASHA RAO. Ref 600000000006", t);
+        check(Ledger.build(Arrays.asList(own), "Asha Rao").get(0).own, "owner name");
+        System.out.println(failed == 0 ? "ALL PASS" : failed + " failed");
+        if (failed > 0) System.exit(1);
+    }
+}
