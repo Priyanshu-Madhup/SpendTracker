@@ -16,27 +16,33 @@ public final class Ledger {
         public String toAccount() { return toAcct.isEmpty() ? toBank : toBank + " " + toAcct; }
     }
 
-    private static final String[][] SENDERS = {
-        {"HDFC", "HDFC"}, {"SBI", "SBI"}, {"ICICI", "ICICI"}, {"AXIS", "Axis"}, {"KOTAK", "Kotak"},
-        {"CANBNK", "Canara"}, {"CANARA", "Canara"}, {"PNB", "PNB"}, {"BOB", "Baroda"}, {"UNIONB", "Union"},
-        {"IDFC", "IDFC"}, {"INDUS", "IndusInd"}, {"FEDBNK", "Federal"}, {"FEDBK", "Federal"},
-        {"INDBNK", "Indian Bank"}, {"YESB", "Yes Bank"}, {"BOIIND", "BOI"}, {"IOB", "IOB"}};
-
     private static Pattern p(String s) { return Pattern.compile(s, Pattern.CASE_INSENSITIVE); }
-    private static final Pattern SKIP = p("\\bOTP\\b|one[- ]time password|will be (debited|credited|deducted)|has requested|requested money|collect request|\\bfailed\\b|\\bdeclined\\b|unsuccessful|is due\\b|due on|pre-?approved");
-    private static final Pattern MONEY = p("(?:Rs\\.?|INR|\u20b9)\\s*([\\d,]+(?:\\.\\d{1,2})?)");
-    private static final Pattern BARE = p("\\b(?:debited|credited) (?:by|with|for) ([\\d,]+(?:\\.\\d{1,2})?)");
-    private static final Pattern OUT = p("\\b(debited|spent|sent|withdrawn|paid)\\b|\\bDr\\b\\.?(?= from\\b)"); // "Dr. from": Bank of Baroda
-    private static final Pattern IN = p("\\b(credited|received|deposited|refunded)\\b|\\bCr\\b\\.?(?= to\\b)");
-    private static final Pattern ACCT = p("(?:account|a/c|acct|\\bac\\b|card)(?:\\s*(?:no\\.?|number|ending(?:\\s+in|\\s+with)?))?[\\s:]*[x*.]*(\\d{3,6})");
-    private static final Pattern REF = p("(?:\\bref(?:erence)?\\s*(?:no|number)?|refno|\\bupi(?: ref)?(?: no)?|\\brrn)\\s*[.:/ -]*\\s*(\\d{9,16})");
-    private static final Pattern BAL = p("(?:(?:avl|available|clear|a/c)\\s*|\\b)bal(?:ance)?\\b[^0-9]{0,18}?([\\d,]+(?:\\.\\d{1,2})?)");
-    private static final Pattern BANKWORD = p("\\b(HDFC|SBI|ICICI|Axis|Kotak|Canara|PNB|Baroda|Union Bank|IDFC|IndusInd|Federal|Indian Bank|Yes Bank|BOI|IOB)\\b");
-    private static final Pattern[] WHO = {
-        p("VPA \\S+ \\(([^)]+)\\)"),
-        p("; *([^;.]{2,40}?) credited"),
-        p("\\b(?:to|from) +(?:VPA +)?([A-Za-z0-9._-]+@[A-Za-z][A-Za-z0-9]*)"),
-        p("\\b(?:trf to|transfer to|sent to|paid to|to|at|from|by) +(?!a/c|your|account|acct|rs\\.?|inr|hdfc|sbi|icici|axis|kotak|bank)([A-Za-z][A-Za-z0-9 .&'_-]{1,39}?)(?= +(?:on|ref|refno|upi|via|avl)\\b|[.;,(]|$)")};
+    /** What assets/rules.txt says about reading an alert. */
+    private static final class Rules {
+        final Map<String, Pattern> one = new HashMap<String, Pattern>();
+        final List<Pattern> who = new ArrayList<Pattern>();
+        final List<String[]> senders = new ArrayList<String[]>();
+    }
+    private static volatile Rules rules;
+
+    /** Takes a new set of rules, whole or not at all: anything wrong or missing keeps the old ones. */
+    public static void use(String text) {
+        Rules r = new Rules();
+        for (String line : text.split("\n")) {
+            line = line.trim();
+            int space = line.indexOf(' ');
+            if (line.startsWith("#") || space < 0) continue;
+            String name = line.substring(0, space), value = line.substring(space + 1);
+            if (name.equals("sender")) r.senders.add(value.split("=", 2));
+            else if (name.equals("who")) r.who.add(p(value));
+            else r.one.put(name, p(value));
+        }
+        for (String need : new String[]{"skip", "money", "bare", "out", "in", "acct", "ref", "bal", "bankword", "balskip"})
+            if (!r.one.containsKey(need)) throw new IllegalArgumentException("No rule " + need);
+        if (r.who.isEmpty() || r.senders.isEmpty()) throw new IllegalArgumentException("Rules incomplete");
+        for (String[] sender : r.senders) if (sender.length != 2) throw new IllegalArgumentException("Bad sender");
+        rules = r;
+    }
 
     /** The bank behind an SMS sender ID such as VM-HDFCBK-S, or null for any other sender. */
     public static String bankOfSender(String address) {
@@ -45,7 +51,7 @@ public final class Ledger {
         if (a.matches("\\+?[0-9 ]+")) return null; // a personal number can write anything
         String[] parts = a.split("-");
         String id = parts.length > 1 ? parts[1] : parts[0];
-        for (String[] s : SENDERS) if (id.contains(s[0])) return s[1];
+        for (String[] s : rules.senders) if (id.contains(s[0])) return s[1];
         return null;
     }
 
@@ -81,18 +87,19 @@ public final class Ledger {
     /** One alert to one entry, or null if no money moved. bank may be null for shared or pasted text. */
     public static Tx parse(String raw, String bank, long time) {
         if (raw == null) return null;
+        Rules r = rules;
         String t = raw.replaceAll("\\s+", " ").trim();
-        if (SKIP.matcher(t).find()) return null;
+        if (r.one.get("skip").matcher(t).find()) return null;
         double amt = -1;
-        Matcher m = MONEY.matcher(t);
+        Matcher m = r.one.get("money").matcher(t);
         while (m.find()) {
             String before = t.substring(Math.max(0, m.start() - 18), m.start());
-            if (before.matches("(?is).*(\\b|avl)(bal|balance|limit|lmt)\\b[^.]*")) continue;
+            if (r.one.get("balskip").matcher(before).matches()) continue;
             amt = num(m.group(1));
             break;
         }
-        if (amt < 0) { m = BARE.matcher(t); if (m.find()) amt = num(m.group(1)); }
-        Matcher o = OUT.matcher(t), i = IN.matcher(t);
+        if (amt < 0) { m = r.one.get("bare").matcher(t); if (m.find()) amt = num(m.group(1)); }
+        Matcher o = r.one.get("out").matcher(t), i = r.one.get("in").matcher(t);
         int out = o.find() ? o.start() : -1, in = i.find() ? i.start() : -1;
         if (!(amt > 0) || (out < 0 && in < 0)) return null;
 
@@ -100,12 +107,12 @@ public final class Ledger {
         x.amt = amt;
         x.time = time;
         x.out = out >= 0 && (in < 0 || out < in);
-        if ((m = ACCT.matcher(t)).find()) { String d = m.group(1); x.acct = d.substring(Math.max(0, d.length() - 4)); }
-        if ((m = REF.matcher(t)).find()) x.ref = m.group(1);
-        if ((m = BAL.matcher(t)).find()) x.balance = num(m.group(1));
+        if ((m = r.one.get("acct").matcher(t)).find()) { String d = m.group(1); x.acct = d.substring(Math.max(0, d.length() - 4)); }
+        if ((m = r.one.get("ref").matcher(t)).find()) x.ref = m.group(1);
+        if ((m = r.one.get("bal").matcher(t)).find()) x.balance = num(m.group(1));
         if (bank != null) x.bank = bank;
-        else if ((m = BANKWORD.matcher(t.replaceAll("\\S+@\\S+", " "))).find()) x.bank = m.group(1).length() < 5 ? m.group(1).toUpperCase(Locale.ROOT) : m.group(1);
-        for (Pattern w : WHO) if ((m = w.matcher(t)).find()) { x.who = m.group(1).trim(); break; }
+        else if ((m = r.one.get("bankword").matcher(t.replaceAll("\\S+@\\S+", " "))).find()) x.bank = m.group(1).length() < 5 ? m.group(1).toUpperCase(Locale.ROOT) : m.group(1);
+        for (Pattern w : r.who) if ((m = w.matcher(t)).find()) { x.who = m.group(1).trim(); break; }
         if (x.who.isEmpty()) x.who = x.out ? "Payment" : "Money in";
         x.key = time / 1000 + ":" + t.hashCode();
         return x;

@@ -636,9 +636,12 @@ window.back = () => { if (document.body.classList.contains("locked")) auth.step 
 window.update = (code, tag) => {
   if (code < 0) return toast("Could not check for updates");
   if (!tag) return toast("You have the latest version");
-  sheet("Update available", `<p class="soft">Version ${esc(tag)} is ready. Download it, then open the file.</p>`, null, '<button class="btn" data-act="download">Download</button>');
+  sheet("Update available", `<p class="soft">Version ${esc(tag)} is ready. It installs from here; tap Install if Android asks. The app may close when it is done.</p>`, null, '<button class="btn" data-act="install">Update</button>');
 };
+actions.install = () => { N.install(); close(); toast("Downloading the update…"); };
 actions.download = () => { N.download(); close(); };
+// The install inside the app did not work: the browser download still does.
+window.updateFailed = () => sheet("Update did not install", `<p class="soft">Download the file instead, then open it.</p>`, null, '<button class="btn" data-act="download">Download</button>');
 
 refresh();
 load(state.chats[0]);

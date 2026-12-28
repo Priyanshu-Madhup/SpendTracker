@@ -5,6 +5,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.*;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -14,7 +18,37 @@ import org.json.JSONObject;
 final class Inbox {
     static SharedPreferences store(Context c) { return c.getSharedPreferences("ledger", Context.MODE_PRIVATE); }
 
+    private static String loaded = "";
+
+    /** Loads the reading rules: the downloaded ones if they are newer than the app's own. */
+    static synchronized void rules(Context c) {
+        int web = store(c).getInt("web", 0);
+        File file = new File(c.getFilesDir(), "web-" + web + "/rules.txt");
+        long code;
+        try { code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode; }
+        catch (PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
+        boolean newer = web > code && file.exists();
+        String from = newer ? "web-" + web : "apk";
+        if (from.equals(loaded)) return;
+        try {
+            if (newer) {
+                load(new FileInputStream(file));
+                loaded = from;
+                return;
+            }
+        } catch (Exception e) { /* unusable: the app's own rules below */ }
+        try {
+            load(c.getAssets().open("rules.txt"));
+            loaded = from;
+        } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
+    private static void load(InputStream in) throws IOException {
+        try { Ledger.use(new String(Update.read(in, 1 << 20), "UTF-8")); } finally { in.close(); }
+    }
+
     static List<Ledger.Tx> read(Context context) {
+        rules(context);
         List<Ledger.Tx> raw = new ArrayList<Ledger.Tx>();
         if (context.checkSelfPermission("android.permission.READ_SMS") == PackageManager.PERMISSION_GRANTED) {
             long from = System.currentTimeMillis() - 400L * 86400000L;

@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private boolean canAskSms, unlocked, asking;
     private volatile String downloadUrl;
-    private volatile boolean ready;
+    private volatile boolean ready, installing;
     private long checkedAt;
 
     @Override protected void onCreate(Bundle b) {
@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
     }
 
     private synchronized boolean addText(String text) {
+        Inbox.rules(this);
         if (Ledger.parse(text, null, System.currentTimeMillis()) == null) return false;
         try {
             JSONArray a = sharedList();
@@ -296,6 +297,27 @@ public class MainActivity extends Activity {
         return reply;
     }
 
+    /** Fetches the new app and hands it to Android to install. */
+    private void updateApp(final String url) {
+        if (installing) return;
+        installing = true;
+        new Thread(new Runnable() { public void run() {
+            try { InstallReceiver.install(getApplicationContext(), fetch(url, 20 << 20)); }
+            catch (Exception e) { installFailed(); }
+            installing = false;
+        } }).start();
+    }
+
+    static void confirmInstall(Context context, Intent ask) {
+        if (shown != null) shown.startActivity(ask);
+        else context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    static void installFailed() {
+        final MainActivity app = shown;
+        if (app != null) app.runOnUiThread(new Runnable() { public void run() { app.web.evaluateJavascript("window.updateFailed && window.updateFailed()", null); } });
+    }
+
     private void onUi(final Runnable r) { runOnUiThread(r); }
 
     private class Bridge {
@@ -370,6 +392,10 @@ public class MainActivity extends Activity {
                 new Thread(new Runnable() { public void run() { callAi(path, body); } }).start();
         }
         @JavascriptInterface public void checkUpdate() { checkInBackground(true); }
+        @JavascriptInterface public void install() {
+            final String url = downloadUrl;
+            if (url != null) updateApp(url);
+        }
         @JavascriptInterface public void download() {
             final String url = downloadUrl;
             if (url != null) onUi(new Runnable() { public void run() { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } });

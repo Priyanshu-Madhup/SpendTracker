@@ -9,7 +9,9 @@ public class LedgerTest {
         if (x != null) x.sms = true;
         return x;
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        Ledger.use(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("assets/rules.txt")), "UTF-8"));
+        try { Ledger.use("money (unclosed"); check(false, "bad rules taken"); } catch (IllegalArgumentException e) { /* kept the old ones */ }
         long t = 1798400000000L, min = 60000;
         Ledger.Tx a = sms("VM-HDFCBK-S", "Sent Rs.5,000.00\nFrom HDFC Bank A/C *1111\nTo ASHA RAO\nOn 27/12/26\nRef 600000000001\nNot You?", t);
         Ledger.Tx b = sms("AD-SBIUPI-S", "Dear SBI User, your A/c X2222-credited by Rs.5000 on 27Dec26 transfer from ASHA RAO Ref No 600000000001 -SBI", t + min);

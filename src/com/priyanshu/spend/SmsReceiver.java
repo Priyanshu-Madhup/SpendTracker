@@ -20,6 +20,7 @@ public class SmsReceiver extends BroadcastReceiver {
         String sender = parts[0].getOriginatingAddress();
         StringBuilder body = new StringBuilder();
         for (SmsMessage part : parts) body.append(part.getMessageBody());
+        Inbox.rules(context);
         String bank = Ledger.bankOfSender(sender);
         final Ledger.Tx got = bank == null ? null : Ledger.parse(body.toString(), bank, System.currentTimeMillis());
         if (got == null) return;

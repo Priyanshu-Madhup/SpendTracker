@@ -1,0 +1,34 @@
+# How bank alerts are read. This file updates itself inside the app: a new bank format needs no new APK.
+# One rule per line: name, a space, then the pattern. 'sender' and 'who' repeat; the first that matches wins.
+skip \bOTP\b|one[- ]time password|will be (debited|credited|deducted)|has requested|requested money|collect request|\bfailed\b|\bdeclined\b|unsuccessful|is due\b|due on|pre-?approved
+money (?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d{1,2})?)
+bare \b(?:debited|credited) (?:by|with|for) ([\d,]+(?:\.\d{1,2})?)
+out \b(debited|spent|sent|withdrawn|paid)\b|\bDr\b\.?(?= from\b)
+in \b(credited|received|deposited|refunded)\b|\bCr\b\.?(?= to\b)
+acct (?:account|a/c|acct|\bac\b|card)(?:\s*(?:no\.?|number|ending(?:\s+in|\s+with)?))?[\s:]*[x*.]*(\d{3,6})
+ref (?:\bref(?:erence)?\s*(?:no|number)?|refno|\bupi(?: ref)?(?: no)?|\brrn)\s*[.:/ -]*\s*(\d{9,16})
+bal (?:(?:avl|available|clear|a/c)\s*|\b)bal(?:ance)?\b[^0-9]{0,18}?([\d,]+(?:\.\d{1,2})?)
+bankword \b(HDFC|SBI|ICICI|Axis|Kotak|Canara|PNB|Baroda|Union Bank|IDFC|IndusInd|Federal|Indian Bank|Yes Bank|BOI|IOB)\b
+balskip (?is).*(\b|avl)(bal|balance|limit|lmt)\b[^.]*
+who VPA \S+ \(([^)]+)\)
+who ; *([^;.]{2,40}?) credited
+who \b(?:to|from) +(?:VPA +)?([A-Za-z0-9._-]+@[A-Za-z][A-Za-z0-9]*)
+who \b(?:trf to|transfer to|sent to|paid to|to|at|from|by) +(?!a/c|your|account|acct|rs\.?|inr|hdfc|sbi|icici|axis|kotak|bank)([A-Za-z][A-Za-z0-9 .&'_-]{1,39}?)(?= +(?:on|ref|refno|upi|via|avl)\b|[.;,(]|$)
+sender HDFC=HDFC
+sender SBI=SBI
+sender ICICI=ICICI
+sender AXIS=Axis
+sender KOTAK=Kotak
+sender CANBNK=Canara
+sender CANARA=Canara
+sender PNB=PNB
+sender BOB=Baroda
+sender UNIONB=Union
+sender IDFC=IDFC
+sender INDUS=IndusInd
+sender FEDBNK=Federal
+sender FEDBK=Federal
+sender INDBNK=Indian Bank
+sender YESB=Yes Bank
+sender BOIIND=BOI
+sender IOB=IOB

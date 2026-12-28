@@ -23,6 +23,10 @@ Clerk, development instance ("Spend Tracker"), email code only, no passwords. Th
 `OPENROUTER_MODEL` and `ALLOWED_EMAILS` (comma separated) in Railway and attach a volume. Signed-in people on the list
 are served, 100 requests a day each, 300 in all. The install paired before the list existed keeps working.
 
+## Updates
+Screens and the bank-message rules (`assets/rules.txt`) update themselves from the signed `web.zip` in each release.
+Changes under `src/` or to the manifest need a new APK (raise `NATIVE` in `build.sh`); the app installs it itself.
+
 ## Installing
 The full build asks to read and receive SMS. Play Protect in India can block that when installed from a browser or file manager;
 install from a computer with `adb install -r SpendTracker.apk`. The share-only build has no SMS permission.

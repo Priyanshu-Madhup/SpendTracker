@@ -10,7 +10,7 @@ import java.util.zip.ZipInputStream;
 
 /** The screens bundle a release carries: accepted only if signed with the same key as the app. */
 final class Update {
-    static final List<String> FILES = Arrays.asList("index.html", "app.css", "app.js", "logic.js", "version.txt", "native.txt");
+    static final List<String> FILES = Arrays.asList("index.html", "app.css", "app.js", "logic.js", "rules.txt", "version.txt", "native.txt");
 
     static boolean signed(byte[] data, byte[] sig, PublicKey key) {
         try {
