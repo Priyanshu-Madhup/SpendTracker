@@ -75,11 +75,13 @@ function ring(cats, total) {
 const track = f => `<div class="track"><i style="width:${Math.min(100, f * 100)}%"></i></div>`;
 
 /* ---------- rows ---------- */
+const bankName = raw => L.bankOf(raw).name;
+const logo = (raw, size = "") => { const { slug } = L.bankOf(raw); return slug ? `<i class="logo b-${slug} ${size}"></i>` : ""; };
 function row(t) {
-  const name = t.toBank ? `${t.bank} → ${t.toBank}` : t.own ? (t.out ? "To own account" : "From own account") : t.who;
+  const name = t.toBank ? `${bankName(t.bank)} → ${bankName(t.toBank)}` : t.own ? (t.out ? "To own account" : "From own account") : t.who;
   return `<div class="item tap" data-act="open" data-key="${esc(t.key)}">
     <span class="dot ${!t.out && !t.own ? "in" : ""}">${t.own ? "⇄" : esc((t.cat || "?")[0])}</span>
-    <div><b>${esc(name)}</b><span class="soft">${date(t.time)} · ${t.own ? "Transfer" : esc(t.cat)} · ${esc(t.bank)}</span></div>
+    <div><b>${esc(name)}</b><span class="soft">${date(t.time)} · ${t.own ? "Transfer" : esc(t.cat)} · ${logo(t.bank, "tiny")}${esc(bankName(t.bank))}</span></div>
     <em class="${t.own ? "own" : ""}">${money(t.amt, t.own ? "" : t.out ? "−" : "+")}</em></div>`;
 }
 const empty = () => `<div class="card empty"><h2>No transactions yet</h2>
@@ -134,7 +136,7 @@ const screens = {
   settings() {
     const acc = L.accounts(tx);
     const sw = (k, text) => `<div class="item tap" data-act="toggle" data-k="${k}"><div><b>${text}</b></div><em>${state[k] ? "On" : "Off"}</em></div>`;
-    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item"><span class="dot">${esc(a.bank[0])}</span><div><b>${esc(a.bank)} ${a.acct ? "··" + esc(a.acct) : ""}</b><span class="soft">In ${money(a.in)} · Out ${money(a.out)}</span></div>
+    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(bankName(a.bank))}</b><span class="soft">${a.acct ? "··" + esc(a.acct) + " · " : ""}In ${money(a.in)} · Out ${money(a.out)}</span></div>
         <em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">A balance is the last one an alert stated.</p></div>
       <div class="card"><h2>Preferences</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
         <div class="item tap" data-act="owner"><div><b>My name on bank alerts</b><span class="soft">${esc(state.owner) || "Not set: used to spot own transfers"}</span></div></div></div>
@@ -148,7 +150,7 @@ function history() {
   const q = query.trim().toLowerCase();
   const list = tx.filter(t => (q ? true : L.monthKey(t.time) === at) &&
     (filter === "All" || filter === (t.own ? "Transfer" : t.out ? "Expense" : "Income")) &&
-    (!q || `${t.who} ${t.cat} ${t.amt} ${t.note} ${t.bank}`.toLowerCase().includes(q))).slice(0, 200);
+    (!q || `${t.who} ${t.cat} ${t.amt} ${t.note} ${t.bank} ${bankName(t.bank)}`.toLowerCase().includes(q))).slice(0, 200);
   if (!list.length) return q || filter !== "All" ? '<div class="empty">Nothing matches</div>' : empty();
   const days = new Map();
   for (const t of list) { const d = new Date(t.time).toDateString(); (days.get(d) || days.set(d, []).get(d)).push(t); }
@@ -229,7 +231,7 @@ const actions = {
   open(d) {
     const t = tx.find(x => x.key === d.key);
     if (!t) return;
-    sheet(t.who, `<div class="big">${money(t.amt)}</div><p class="soft" style="margin-bottom:14px">${esc(new Date(t.time).toLocaleString("en-IN"))} · ${esc(t.bank)} ${esc(t.acct)}${t.ref ? " · Ref " + esc(t.ref) : ""}${t.copies > 1 ? ` · ${t.copies} alerts counted once` : ""}</p>
+    sheet(t.who, `<div class="big">${money(t.amt)}</div><p class="soft" style="margin-bottom:14px">${esc(new Date(t.time).toLocaleString("en-IN"))} · ${logo(t.bank, "tiny")}${esc(bankName(t.bank))} ${esc(t.acct)}${t.ref ? " · Ref " + esc(t.ref) : ""}${t.copies > 1 ? ` · ${t.copies} alerts counted once` : ""}</p>
       <select id="cat">${options(t.cat)}</select><input id="note" placeholder="Note" value="${esc(t.note)}">`,
       () => {
         if (val("cat") !== t.cat) { fix(t.key, { cat: val("cat") }); state.rules[t.who.toLowerCase()] = val("cat"); }

@@ -12,6 +12,8 @@ javac --release 8 -d out/test src/com/priyanshu/spend/Ledger.java test/LedgerTes
 java -cp out/test LedgerTest
 # the screens bundle that installed apps pick up by themselves
 mkdir -p out/web && cp assets/* out/web/ && echo "$VERSION" > out/web/version.txt && echo "$NATIVE" > out/web/native.txt
+# installed apps refuse any one file of 1 MiB or more
+for f in out/web/*; do [ "$(wc -c < "$f")" -lt 1048576 ] || { echo "$f is too large"; exit 1; }; done
 (cd out/web && zip -q ../web.zip *)
 javac --release 8 -classpath "$JAR" -d out/classes src/com/priyanshu/spend/*.java
 dalvik-exchange --dex --min-sdk-version=26 --output=out/classes.dex out/classes

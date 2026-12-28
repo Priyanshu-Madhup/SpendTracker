@@ -17,6 +17,15 @@
   const categoryOf = who => NAMES.find(c => CATS[c] && CATS[c].test(who)) || "Other";
 
   /* Phone alerts + cash entries + the person's corrections. */
+/* banks:start (tools/banks.py) */
+  const BANKS = {"abbl":["AB Bank"],"abna":["NatWest Markets"],"airp":["Airtel Payments Bank"],"anzb":["Australia and New Zealand Banking Group"],"aubl":["AU Small Finance Bank","AU"],"barb":["Bank of Baroda","Baroda","BOB"],"barc":["Barclays Bank"],"bbkm":["Bank of Bahrain and Kuwait"],"bcey":["Bank of Ceylon"],"bdbl":["Bandhan Bank"],"bkid":["Bank of India","BOI"],"bnpa":["BNP Paribas"],"bofa":["Bank of America"],"botm":["MUFG Bank"],"cbin":["Central Bank of India","CBI"],"chas":["J.P. Morgan Chase Bank"],"citi":["Citibank"],"ciub":["City Union Bank"],"clbl":["Capital Small Finance Bank"],"cnrb":["Canara Bank","Canara"],"crly":["Crédit Agricole Corporate and Investment Bank"],"csbk":["CSB Bank"],"ctcb":["CTBC Bank"],"dbss":["DBS Bank India"],"dcbl":["DCB Bank"],"deut":["Deutsche Bank"],"dlxb":["Dhanlaxmi Bank"],"ebil":["Emirates NBD Bank"],"esfb":["Equitas Small Finance Bank"],"esmf":["ESAF Small Finance Bank"],"fdrl":["Federal Bank","Federal"],"fino":["Fino Payments Bank"],"firn":["FirstRand Bank"],"hdfc":["HDFC Bank","HDFC"],"hsbc":["HSBC"],"hvbk":["Woori Bank"],"ibbk":["Maybank Indonesia"],"ibkl":["IDBI Bank","IDBI"],"ibko":["Industrial Bank of Korea"],"icbk":["Industrial and Commercial Bank of China"],"icic":["ICICI Bank","ICICI"],"idfb":["IDFC FIRST Bank","IDFC"],"idib":["Indian Bank","Indian"],"indb":["IndusInd Bank","IndusInd"],"ioba":["Indian Overseas Bank","IOB"],"ipos":["India Post Payments Bank","IPPB"],"jaka":["Jammu & Kashmir Bank"],"jiop":["Jio Payments Bank"],"jsfb":["Jana Small Finance Bank"],"karb":["Karnataka Bank"],"kbkb":["KB Kookmin Bank"],"kkbk":["Kotak Mahindra Bank","Kotak"],"koex":["Hana Bank"],"kvbl":["Karur Vysya Bank"],"mahb":["Bank of Maharashtra","BOM"],"mhcb":["Mizuho Bank"],"mshq":["Mashreq Bank"],"nbad":["First Abu Dhabi Bank"],"nesf":["slice Small Finance Bank"],"nosc":["Scotiabank"],"ntbl":["Nainital Bank"],"psib":["Punjab & Sind Bank"],"punb":["Punjab National Bank","PNB"],"qnba":["Qatar National Bank"],"rabo":["Rabobank"],"ratn":["RBL Bank","RBL"],"sabr":["Sberbank"],"sbin":["State Bank of India","SBI"],"sbld":["Sonali Bank"],"scbl":["Standard Chartered Bank","StanChart"],"shbk":["Shinhan Bank"],"sibl":["South Indian Bank"],"smbc":["Sumitomo Mitsui Banking Corporation"],"smcb":["Shivalik Small Finance Bank"],"soge":["Société Générale"],"stcb":["SBM Bank India"],"sury":["Suryoday Small Finance Bank"],"tmbl":["Tamilnad Mercantile Bank"],"ubin":["Union Bank of India","Union"],"ucba":["UCO Bank"],"ujvn":["Ujjivan Small Finance Bank"],"unba":["Unity Small Finance Bank"],"uovb":["United Overseas Bank"],"utib":["Axis Bank","Axis"],"utks":["Utkarsh Small Finance Bank"],"yesb":["YES Bank","Yes"]};
+/* banks:end */
+  const bankKey = s => String(s).toLowerCase().replace(/&/g, "and").replace(/\b(bank|limited|ltd|the)\b/g, "").replace(/[^a-z0-9]/g, "");
+  const byKey = new Map();
+  for (const [slug, names] of Object.entries(BANKS)) for (const n of names) byKey.set(bankKey(n), { slug, name: names[0] });
+  /* Whatever an alert called the bank -> its official name and logo. */
+  const bankOf = raw => byKey.get(bankKey(raw)) || { slug: "", name: raw };
+
   function merge(bank, state) {
     const fix = state.fix || {}, rules = state.rules || {};
     return bank.concat(state.manual || []).map(t => {
@@ -96,7 +105,7 @@
 
   const csv = tx => ["Date,Type,Amount,Payee,Category,Account,Note"].concat(tx.map(t => [
     new Date(t.time).toISOString().slice(0, 10), t.own ? "Transfer" : t.out ? "Expense" : "Income", t.amt,
-    t.who, t.cat, (t.bank + " " + t.acct).trim(), t.note,
+    t.who, t.cat, (bankOf(t.bank).name + " " + t.acct).trim(), t.note,
   ].map(v => {
     let s = String(v);
     if (/^[=+\-@]/.test(s)) s = "'" + s; // a payee name must not run as a spreadsheet formula
@@ -113,5 +122,5 @@
     };
   }
 
-  root.Logic = { digest, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
+  root.Logic = { bankOf, digest, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);
