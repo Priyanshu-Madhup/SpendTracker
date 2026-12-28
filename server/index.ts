@@ -13,6 +13,10 @@ Reply with exactly one JSON object and nothing else:
 {"queries":[query, ...]}   to look something up (at most 4 at once)
 {"answer":"..."}           when you can answer
 
+The answer can carry cards, drawn by the app from the phone's own records:
+"show":["t4","t9"]  when the answer is about particular payments (at most 10 ids from the transactions table; include "id" in select). Keep the text short then, the card shows payee, date, category, bank and amount.
+"chart":query       when comparing categories, months, payees or banks: a query with one group_by field and one aggregate, ordered and limited to 8.
+
 A query:
 {"table":"transactions","where":[["month","=","2026-12"],["type","=","expense"]],"group_by":["category"],"aggregate":[["sum","amount","total"],["count","amount","n"]],"order_by":[["total","desc"]],"limit":10}
 Only "table" is required. Without group_by and aggregate, rows come back as they are and "select":["date","payee","amount"] picks fields. where conditions are all ANDed. Operators: = != > >= < <= contains in between (in and between take a list). Aggregates: sum count avg min max. limit is at most 50.
@@ -84,7 +88,7 @@ Bun.serve({
     try { found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch { /* not JSON */ }
     if (agent) {
       if (!body.final && Array.isArray(found?.queries) && found.queries.length) return reply(200, { queries: found.queries.slice(0, 4) });
-      if (typeof found?.answer === "string") return reply(200, { answer: found.answer.trim() });
+      if (typeof found?.answer === "string") return reply(200, { answer: found.answer.trim(), show: found.show, chart: found.chart });
       // a model that ignored the format and simply answered
       if (!found && !text.startsWith("{")) return reply(200, { answer: text });
       return reply(502, { error: "The model could not form an answer. Try asking it another way." });

@@ -116,7 +116,7 @@
   const SCHEMA = {
     transactions: {
       about: "One row per payment or receipt, newest first. Spending is type='expense'. Money moved between the user's own accounts is type='transfer' and is neither spending nor income.",
-      fields: { date: "YYYY-MM-DD", time: "HH:MM", month: "YYYY-MM", weekday: "Monday..Sunday", amount: "rupees, always positive", type: "expense | income | transfer", payee: "who was paid, or who paid", category: CATEGORIES_HINT(), bank: "official bank name, or Cash", to_bank: "receiving bank of a transfer", note: "the user's note" },
+      fields: { id: "row id, used to show the payment as a card", date: "YYYY-MM-DD", time: "HH:MM", month: "YYYY-MM", weekday: "Monday..Sunday", amount: "rupees, always positive", type: "expense | income | transfer", payee: "who was paid, or who paid", category: CATEGORIES_HINT(), bank: "official bank name, or Cash", to_bank: "receiving bank of a transfer", note: "the user's note" },
     },
     accounts: { about: "One row per bank account.", fields: { bank: "official bank name", money_in: "all time", money_out: "all time", balance: "last balance an alert stated, or null", balance_date: "YYYY-MM-DD or null" } },
     subscriptions: { about: "Payments that repeat monthly.", fields: { payee: "", amount: "rupees", next_expected: "YYYY-MM-DD" } },
@@ -132,9 +132,9 @@
 
   function db(tx, budget, catBudget) {
     return {
-      transactions: tx.map(t => {
+      transactions: tx.map((t, i) => {
         const d = new Date(t.time);
-        return { date: ymd(t.time), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, month: ymd(t.time).slice(0, 7), weekday: DAY[d.getDay()], amount: t.amt,
+        return { id: "t" + i, date: ymd(t.time), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, month: ymd(t.time).slice(0, 7), weekday: DAY[d.getDay()], amount: t.amt,
           type: t.own ? "transfer" : t.out ? "expense" : "income", payee: t.own ? "own account" : clean(t.who), category: t.cat, bank: bankOf(t.bank).name, to_bank: t.toBank ? bankOf(t.toBank).name : "", note: clean(t.note) };
       }),
       accounts: accounts(tx).map(a => ({ bank: bankOf(a.bank).name, money_in: a.in, money_out: a.out, balance: a.balance, balance_date: a.at ? ymd(a.at) : null })),

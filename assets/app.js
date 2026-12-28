@@ -8,7 +8,7 @@ const short = n => (n >= 1e5 ? (n / 1e5).toFixed(1) + "L" : n >= 1e3 ? (n / 1e3)
 const label = k => new Date(Math.floor(k / 12), k % 12, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 const date = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
+const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], chats: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
 const ai = { busy: false, log: [] };
 let bank = [], tx = [], tab = "home", at = L.monthKey(Date.now()), filter = "All", query = "";
 
@@ -193,22 +193,90 @@ function sendJob() {
 }
 const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14l.9 2.6 2.6.9-2.6.9L18 21l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
 const STARTERS = [["Review this month", "Totals and where it went"], ["What was my biggest expense?", "The largest single payment"], ["Where can I save?", "Spot spending to trim"], ["What changed from last month?", "Compare the two months"]];
+const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5.3l3.5 2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
 let shown = 0; // messages already on screen, so only new ones animate
 
+const rich = text => esc(text).replace(/₹\s?\d[\d,]*(\.\d+)?/g, "<b>$&</b>");
+/* The payments an answer is about, as the same rows the rest of the app uses. */
+function payments(keys, fresh) {
+  const list = (keys || []).map(k => tx.find(t => t.key === k)).filter(Boolean);
+  return list.length ? `<div class="card cards ${fresh ? "fresh" : ""}">${list.map(row).join("")}</div>` : "";
+}
+function bars_(chart, fresh) {
+  if (!chart) return "";
+  const top = Math.max(...chart.map(r => r.value), 1);
+  return `<div class="card breakdown ${fresh ? "fresh" : ""}">${chart.map(r => `<div><div class="split"><span>${esc(r.label)}</span><b>${r.count ? Math.round(r.value) : money(r.value)}</b></div>${track(r.value / top)}</div>`).join("")}</div>`;
+}
+/* The model names a grouped query; the figures drawn come from the phone, not from the model. */
+function chartOf(data, q) {
+  const group = q?.group_by?.[0], agg = q?.aggregate?.[0];
+  if (!group || !agg) return null;
+  const name = agg[2] || (agg[0] === "count" ? "count" : `${agg[0]}_${agg[1]}`);
+  const rows = (L.query(data, { ...q, group_by: [group], limit: 8 }).rows || []).filter(r => typeof r[name] === "number" && r[name] > 0);
+  return rows.length > 1 ? rows.map(r => ({ label: String(r[group]), value: r[name], count: agg[0] === "count" })) : null;
+}
+/* Replies appear one character at a time, a long one no slower than 2.5 seconds. */
+function type() {
+  if (type.on) return;
+  let last = performance.now();
+  const step = now => {
+    const i = ai.log.findIndex(m => !m.me && m.pos < Array.from(m.text).length);
+    if (i < 0) { type.on = false; return; }
+    const m = ai.log[i], chars = Array.from(m.text), log = $("log");
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    m.pos = Math.min(chars.length, m.pos + (now - last) * Math.max(0.06, chars.length / 2500));
+    last = now;
+    const el = log.querySelector(`.msg[data-i="${i}"]`);
+    if (el) el.innerHTML = rich(chars.slice(0, Math.floor(m.pos)).join(""));
+    if (m.pos >= chars.length) drawChat();
+    if (near) log.scrollTop = log.scrollHeight;
+    requestAnimationFrame(step);
+  };
+  type.on = true;
+  requestAnimationFrame(step);
+}
+
+/* Chats are saved on the phone with everything else the app stores; the newest 30 are kept. */
+function keep() {
+  if (!ai.log.length) return;
+  const log = ai.log.map(({ me, text, keys, chart, looked }) => ({ me, text, keys, chart, looked }));
+  state.chats = [{ id: ai.id, at: Date.now(), log: log.slice(-60) }, ...state.chats.filter(c => c.id !== ai.id)].slice(0, 30);
+  save();
+}
+function load(chat) {
+  ai.id = chat?.id || Date.now();
+  ai.log = (chat?.log || []).map(m => ({ ...m, pos: Array.from(m.text).length }));
+  ai.job = null;
+  ai.history = false;
+  shown = ai.log.length;
+}
+const when = t => new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function drawHistory() {
+  $("chat").innerHTML = `<header><button class="round" data-act="history" aria-label="Back">‹</button><div class="grow"><h1>History</h1><small>Saved on this phone</small></div></header>
+    <div id="log">${state.chats.length ? state.chats.map(c => `<div class="card past ${c.id === ai.id ? "on" : ""}"><button class="grow" data-act="openChat" data-id="${c.id}"><b>${esc(c.log[0]?.text || "Chat")}</b><span class="soft">${when(c.at)} · ${c.log.length} message${c.log.length === 1 ? "" : "s"}</span></button><button class="round" data-act="dropChat" data-id="${c.id}" aria-label="Delete chat">×</button></div>`).join("") : '<p class="soft">No chats yet.</p>'}</div>`;
+}
+
 function drawChat() {
+  if (ai.history) return drawHistory();
   const typed = $("question")?.value || "";
-  const message = (m, i) => m.me ? `<div class="msg me ${i < shown ? "" : "new"}">${esc(m.text)}</div>`
-    : `<div class="turn ${i < shown ? "" : "new"}"><span class="avatar">${SPARK}</span><div><div class="msg">${esc(m.text).replace(/₹\s?\d[\d,]*(\.\d+)?/g, "<b>$&</b>")}</div>${m.looked ? `<small class="looked">✓ Checked your records · ${m.looked} ${m.looked === 1 ? "query" : "queries"}</small>` : ""}</div></div>`;
+  const message = (m, i) => {
+    if (m.me) return `<div class="msg me ${i < shown ? "" : "new"}">${esc(m.text)}</div>`;
+    const chars = Array.from(m.text), typing = m.pos < chars.length;
+    const extra = typing ? "" : `${bars_(m.chart, m.fresh)}${payments(m.keys, m.fresh)}${m.looked ? `<small class="looked">✓ Checked your records · ${m.looked} ${m.looked === 1 ? "query" : "queries"}</small>` : ""}`;
+    if (!typing) m.fresh = false;
+    return `<div class="turn ${i < shown ? "" : "new"}"><span class="avatar">${SPARK}</span><div class="grow"><div class="msg" data-i="${i}">${rich(chars.slice(0, m.pos).join(""))}</div>${extra}</div></div>`;
+  };
   const welcome = `<div class="welcome"><span class="avatar big-avatar">${SPARK}</span><h2>Ask me about your money</h2>
       <p class="soft">I look up what I need on your phone. Only those results go to the AI model.</p>
       <div class="starters">${STARTERS.map(([q, hint]) => `<button data-act="ask" data-q="${q}"><b>${q}</b><span class="soft">${hint}</span></button>`).join("")}</div>
       <button class="chip" data-act="sortAi">Sort "Other" payees with AI</button></div>`;
   $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><span class="avatar">${SPARK}</span><div class="grow"><h1>Finny</h1><small>${ai.busy ? "Looking through your records…" : "Your expense assistant"}</small></div>
-      ${ai.log.length && !ai.busy ? '<button class="chip" data-act="newChat">New chat</button>' : ""}</header>
+      ${ai.busy ? "" : `${state.chats.length ? `<button class="round" data-act="history" aria-label="Chat history">${CLOCK}</button>` : ""}${ai.log.length ? '<button class="round" data-act="newChat" aria-label="New chat">+</button>' : ""}`}</header>
     <div id="log">${ai.log.length ? ai.log.map(message).join("") : welcome}${ai.busy ? `<div class="turn"><span class="avatar">${SPARK}</span><div class="typing"><i></i><i></i><i></i></div></div>` : ""}</div>
     <div class="composer"><input id="question" placeholder="Ask Finny anything" maxlength="300" value="${esc(typed)}" autocomplete="off"><button class="send" data-act="ask" aria-label="Send" ${ai.busy ? "disabled" : ""}>↑</button></div>`;
   shown = ai.log.length;
   $("log").scrollTop = $("log").scrollHeight;
+  type();
 }
 
 /* ---------- bottom sheet ---------- */
@@ -225,7 +293,7 @@ const close = () => document.body.classList.remove("open");
 const val = id => $(id).value.trim();
 const amount = id => Math.round(Math.max(0, Number(val(id).replace(/,/g, "")) || 0) * 100) / 100;
 const options = chosen => L.NAMES.map(c => `<option ${c === chosen ? "selected" : ""}>${c}</option>`).join("");
-const done = () => { save(); refresh(); close(); render(false); };
+const done = () => { save(); refresh(); close(); render(false); if (document.body.classList.contains("chatting")) drawChat(); };
 const fix = (key, change) => { state.fix[key] = { ...state.fix[key], ...change }; };
 
 /* The app makes its own secret for your AI service the first time: nothing to type. */
@@ -330,7 +398,15 @@ const actions = {
   },
   update() { toast("Checking…"); N.checkUpdate(); },
   finny() { drawChat(); document.body.classList.add("chatting"); },
-  newChat() { ai.log = []; ai.job = null; shown = 0; drawChat(); },
+  newChat() { load(); drawChat(); },
+  history() { ai.history = !ai.history; shown = ai.log.length; drawChat(); },
+  openChat(d) { load(state.chats.find(c => c.id === +d.id)); drawChat(); },
+  dropChat(d) {
+    state.chats = state.chats.filter(c => c.id !== +d.id);
+    save();
+    if (ai.id === +d.id) { load(); ai.history = state.chats.length > 0; }
+    drawChat();
+  },
   leaveChat() { document.body.classList.remove("chatting"); },
   ask(d) {
     const q = d.q || val("question");
@@ -339,9 +415,10 @@ const actions = {
     pair();
     const earlier = ai.log.slice(-6).map(m => [m.me ? "user" : "Finny", m.text.slice(0, 500)]);
     ai.log.push({ me: true, text: q });
+    keep();
     ai.busy = true;
     drawChat();
-    ai.job = { question: q, earlier, rounds: [], data: L.db(tx, state.budget, state.catBudget) };
+    ai.job = { question: q, earlier, rounds: [], data: L.db(tx, state.budget, state.catBudget), keys: tx.map(t => t.key) };
     sendJob();
   },
   sortAi() {
@@ -384,9 +461,12 @@ window.aiDone = (path, status, json) => {
     return sendJob();
   }
   ai.busy = false;
-  const say = text => ai.log.push({ me: false, text, looked: path === "/ask" && ai.job ? ai.job.rounds.reduce((n, x) => n + x.queries.length, 0) : 0 });
+  const say = (text, extra) => { ai.log.push({ me: false, text, ...extra, pos: 0, fresh: true, looked: path === "/ask" && ai.job ? ai.job.rounds.reduce((n, x) => n + x.queries.length, 0) : 0 }); keep(); };
   if (status !== 200) say(r.error || "Could not reach the AI service");
-  else if (path === "/ask") say(String(r.answer || "I could not work that out. Try asking it another way."));
+  else if (path === "/ask") say(String(r.answer || "I could not work that out. Try asking it another way."), {
+    keys: (Array.isArray(r.show) ? r.show : []).slice(0, 10).map(id => ai.job?.keys[String(id).slice(1)]).filter(Boolean),
+    chart: ai.job && chartOf(ai.job.data, r.chart),
+  });
   else {
     let n = 0;
     for (const [who, cat] of Object.entries(r.categories || {})) if (L.NAMES.includes(cat) && cat !== "Other") { state.rules[who.toLowerCase()] = cat; n++; }
@@ -395,7 +475,7 @@ window.aiDone = (path, status, json) => {
   render(false);
   drawChat();
 };
-window.back = () => { if (document.body.classList.contains("open")) close(); else if (document.body.classList.contains("chatting")) actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
+window.back = () => { if (document.body.classList.contains("open")) close(); else if (document.body.classList.contains("chatting")) ai.history ? actions.history() : actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
 window.update = (code, tag) => {
   if (code < 0) return toast("Could not check for updates");
   if (!tag) return toast("You have the latest version");
@@ -404,5 +484,6 @@ window.update = (code, tag) => {
 actions.download = () => { N.download(); close(); };
 
 refresh();
+load(state.chats[0]);
 render(true);
 if (N.ready) N.ready();

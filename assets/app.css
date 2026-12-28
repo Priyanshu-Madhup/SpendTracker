@@ -99,6 +99,18 @@ body:has(#fab[hidden]) #finny{bottom:92px}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 .turn .msg{padding-top:4px}
 .msg.me{align-self:flex-end;max-width:82%;background:var(--fill);border-radius:22px 22px 6px 22px;padding:11px 16px}
+#log>*,.turn .card{flex:none}
+.turn .card{margin:12px 0 0;text-align:left}
+.cards{padding:4px 14px}
+.breakdown{display:flex;flex-direction:column;gap:12px}
+#chat .item,#chat .track i{animation:none}
+#chat .fresh{animation:rise .35s both}
+#chat header .round{display:grid;place-items:center;padding:0;flex:none}
+#chat header .round svg{width:22px;height:22px;margin:0;fill:currentColor}
+.past{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:12px 14px}
+.past.on{border-color:var(--ink)}
+.past>.grow{background:none;border:0;color:inherit;font:inherit;text-align:left;padding:0;min-width:0}
+.past b,.past span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .looked{display:inline-block;margin-top:8px;font-size:11px;color:var(--soft);border:1px solid var(--line);border-radius:99px;padding:3px 10px}
 .new{animation:rise .3s both}
 .typing{display:flex;gap:5px;padding:13px 0}.typing i{width:7px;height:7px;border-radius:50%;background:var(--soft);animation:blink 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
