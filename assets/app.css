@@ -74,6 +74,27 @@ main:not(.in) .bar,main:not(.in) .arc,main:not(.in) .track i,main:not(.in) .item
 .bell svg{width:20px;height:20px;fill:currentColor}
 .bell i{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font-weight:700;font-size:10px;line-height:17px;font-style:normal;box-sizing:content-box}
 #sheet h3{font-size:13px;margin:14px 0 4px}
+header{flex-wrap:wrap}
+header>.months{flex:0 0 100%;justify-content:space-between;margin-top:10px}
+header small{white-space:nowrap}
+header .grow{flex:1;min-width:0}
+header>.round{margin-right:10px}
+.tools{gap:6px}
+.emoji{font-size:20px;line-height:1;filter:grayscale(1)}
+.note{border:1px solid var(--ink);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+.note b{display:block;margin-bottom:4px}
+.note span{color:var(--soft);font-size:13px}
+.me{width:84px;height:84px;border-radius:50%;background:var(--fill);display:grid;place-items:center;margin:0 auto 12px}
+.me .emoji{font-size:46px}
+.me svg{width:44px;height:44px;fill:currentColor}
+.avatars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:10px}
+.avatars button{aspect-ratio:1;border-radius:50%;border:2px solid transparent;background:var(--fill);font-size:22px;filter:grayscale(1)}
+.avatars button.on{border-color:var(--ink);filter:none}
+.field{display:block;margin-top:10px}
+.field span{display:block;color:var(--soft);font-size:13px;margin-bottom:4px}
+.field input{margin:0;user-select:text}
+.hide input.money:not(:focus){filter:blur(6px)}
+.foot{padding:4px 8px 12px}
 .chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;scrollbar-width:none}
 .chip{flex:none;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;padding:8px 15px;font:inherit;font-size:13px}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}

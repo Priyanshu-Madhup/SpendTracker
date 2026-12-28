@@ -15,7 +15,7 @@ function jwt(email: string, { key = real.privateKey, exp = 60, iss = issuer } = 
 }
 
 const port = 40000 + Math.floor(Math.random() * 10000);
-Object.assign(Bun.env, { PORT: String(port), OPENROUTER_API_KEY: "test", OPENROUTER_MODEL: "test", RAILWAY_VOLUME_MOUNT_PATH: mkdtempSync(`${tmpdir()}/relay-`), CLERK_ISSUER: issuer, ALLOWED_EMAILS: "" });
+Object.assign(Bun.env, { PORT: String(port), OPENROUTER_API_KEY: "test", OPENROUTER_MODEL: "test", RAILWAY_VOLUME_MOUNT_PATH: mkdtempSync(`${tmpdir()}/relay-`), CLERK_ISSUER: issuer });
 const realFetch = globalThis.fetch;
 globalThis.fetch = ((url: any, init: any) => String(url).includes("openrouter.ai")
   ? Promise.resolve(Response.json({ choices: [{ message: { content: '{"answer":"ok"}' } }] }))
@@ -28,17 +28,14 @@ const ask = async (app: string, proof = "") => (await realFetch(`http://localhos
 })).status;
 
 test("who is served", async () => {
-  expect(await ask("a")).toBe(200); // first app pairs while there is no list
-  expect(await ask("b")).toBe(401);
-  Bun.env.ALLOWED_EMAILS = "Friend@Example.com, me@example.com";
-  expect(await ask("a")).toBe(200); // the paired phone keeps working
-  expect(await ask("b")).toBe(401); // no proof yet
+  expect(await ask("a")).toBe(401); // no sign-in, no service
   expect(await ask("b", jwt("friend@example.com", { key: forged.privateKey }))).toBe(401);
   expect(await ask("b", jwt("friend@example.com", { exp: -60 }))).toBe(401);
   expect(await ask("b", jwt("friend@example.com", { iss: "https://elsewhere.example" }))).toBe(401);
-  expect(await ask("c", jwt("stranger@example.com"))).toBe(403);
-  expect(await ask("b", jwt("friend@example.com"))).toBe(200);
+  expect(await ask("b", jwt("friend@example.com"))).toBe(200); // anyone signed in
   expect(await ask("b")).toBe(200); // remembered
-  Bun.env.ALLOWED_EMAILS = "me@example.com";
-  expect(await ask("b")).toBe(403); // removed from the list
+  expect(await ask("c", jwt("stranger@example.com"))).toBe(200);
+  for (let i = 0; i < 98; i++) await ask("b");
+  expect(await ask("b")).toBe(429); // one person's day is used up
+  expect(await ask("c")).toBe(200);
 });

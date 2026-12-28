@@ -8,7 +8,7 @@ const short = n => (n >= 1e5 ? (n / 1e5).toFixed(1) + "L" : n >= 1e3 ? (n / 1e3)
 const label = k => new Date(Math.floor(k / 12), k % 12, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 const date = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], chats: [], answered: [], owner: "", light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
+const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], chats: [], answered: [], owner: "", profile: {}, light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
 const ai = { busy: false, log: [] };
 let bank = [], tx = [], tab = "home", at = L.monthKey(Date.now()), filter = "All", query = "";
 
@@ -105,7 +105,46 @@ const empty = () => `<div class="card empty"><h2>No transactions yet</h2>
   <button class="btn ghost" data-act="paste">Paste a bank alert</button><button class="btn ghost" data-act="add">Add by hand</button></div>`;
 
 /* ---------- screens ---------- */
+/* The profile is kept with everything else on this phone and is never part of what Finny can query. */
+const AVATARS = ["🙂", "😎", "🤓", "🧑‍💻", "👩‍💼", "👨‍🎓", "🦊", "🐼", "🐯", "🦉", "🚀", "⚡"];
+const PERSON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.4-8 5.3V21h16v-1.7c0-2.9-3.6-5.3-8-5.3z"/></svg>';
+const face = () => AVATARS.includes(state.profile.avatar) ? `<span class="emoji">${state.profile.avatar}</span>` : PERSON;
+function field([key, text, type = "text"]) {
+  const value = state.profile[key] ?? (key === "email" && N.account ? N.account() : "");
+  const num = type === "money" || type === "number";
+  return `<label class="field"><span>${text}${type === "money" ? " (₹)" : ""}</span><input data-p="${key}" ${type === "money" ? 'class="money"' : ""} type="${type === "date" || type === "email" || type === "tel" ? type : "text"}" ${num ? 'inputmode="numeric"' : ""} maxlength="80" autocomplete="off" value="${esc(value)}"></label>`;
+}
+const FIELDS = {
+  "About you": [["name", "Full name"], ["email", "Email", "email"], ["phone", "Phone", "tel"], ["born", "Date of birth", "date"], ["city", "City"], ["work", "Occupation"], ["org", "Company or college"], ["dependents", "People who depend on you", "number"]],
+  "Income": [["salary", "Monthly income", "money"], ["payday", "Day of the month it arrives", "number"], ["otherIncome", "Other monthly income", "money"]],
+  "Commitments": [["rent", "Rent", "money"], ["emi", "Loan EMIs", "money"], ["insurance", "Insurance premiums a month", "money"], ["fixed", "Other fixed bills a month", "money"]],
+  "Savings and loans": [["savings", "Savings today", "money"], ["invested", "Investments today", "money"], ["loans", "Loans still to repay", "money"], ["target", "Want to save each month", "money"], ["aim", "What you are saving for"]],
+};
+/* What the records already say, so none of it has to be typed. */
+function moneySummary() {
+  const now = L.monthKey(Date.now()), m = L.month(tx, now, Date.now());
+  const past = L.trend(tx, now - 1, 3, Date.now()).filter(x => x.spent);
+  const accounts = L.accounts(tx), known = accounts.filter(a => a.balance !== null);
+  const rows = [
+    ["Balance across accounts", known.length ? money(known.reduce((s, a) => s + a.balance, 0)) : "–"],
+    ["Income this month", money(m.income)], ["Spent this month", money(m.spent)],
+    ["Usual monthly spend", past.length ? money(past.reduce((s, x) => s + x.spent, 0) / past.length) : "–"],
+    ["Monthly budget", state.budget ? money(state.budget) : "Not set"],
+    ["Saved towards goals", money(state.goals.reduce((s, g) => s + (+g.saved || 0), 0))],
+    ["Recurring payments", money(L.recurring(tx).reduce((s, r) => s + r.amt, 0))],
+  ];
+  return `<div class="card"><h2>From your transactions</h2>${rows.map(([k, v]) => `<div class="item"><div><span class="soft">${k}</span></div><em>${v}</em></div>`).join("")}
+    ${accounts.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(bankName(a.bank))}</b><span class="soft">${a.acct ? "··" + esc(a.acct) : ""}</span></div><em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("")}</div>`;
+}
+
 const screens = {
+  profile() {
+    return `<div class="note"><b>All your data is stored on this phone only.</b><span>Your profile is not sent to any server or to Finny. Asking Finny does send the transaction records it needs to answer, and sign-in uses your email.</span></div>
+      <div class="card"><div class="me">${face()}</div><h2>Choose an avatar</h2><div class="avatars">${AVATARS.map(a => `<button class="${a === state.profile.avatar ? "on" : ""}" data-act="avatar" data-a="${a}" aria-label="Avatar ${a}">${a}</button>`).join("")}</div></div>
+      ${Object.entries(FIELDS).map(([title, fields]) => `<div class="card"><h2>${title}</h2>${fields.map(field).join("")}</div>`).join("")}
+      ${moneySummary()}
+      <p class="soft foot">Saved as you type. Bank account, card, PAN and Aadhaar numbers are not needed, so leave them out.</p>`;
+  },
   home() {
     const m = L.month(tx, at, Date.now()), prev = L.month(tx, at - 1, Date.now());
     const change = prev.spent ? Math.round((m.spent - prev.spent) / prev.spent * 100) : null;
@@ -178,12 +217,14 @@ const TABS = [["home", "Home"], ["activity", "Activity"], ["insights", "Insights
 function render(animate) {
   document.documentElement.className = (state.light ? "light " : "") + (state.hide ? "hide" : "");
   N.theme(state.light);
-  const title = TABS.find(t => t[0] === tab)[1];
+  const title = tab === "profile" ? "Profile" : TABS.find(t => t[0] === tab)[1];
   const open = tab === "home" ? waiting().length : 0;
-  $("top").innerHTML = `<div><small>Spend Tracker</small><h1>${tab === "home" ? "Overview" : title}</h1></div>
-    <div class="tools">${tab === "settings" ? "" : `<div class="months"><button data-act="month" data-d="-1">‹</button><button class="when" data-act="pickMonth" aria-label="Choose month and year">${label(at)}</button><button data-act="month" data-d="1">›</button></div>`}${tab === "home" ? `<button class="bell" data-act="notices" aria-label="Notifications">${BELL}${open ? `<i>${open > 9 ? "9+" : open}</i>` : ""}</button>` : ""}</div>`;
+  const months = `<div class="months"><button data-act="month" data-d="-1">‹</button><button class="when" data-act="pickMonth" aria-label="Choose month and year">${label(at)}</button><button data-act="month" data-d="1">›</button></div>`;
+  $("top").innerHTML = `${tab === "profile" ? '<button class="round" data-act="tab" data-tab="home" aria-label="Back">‹</button>' : ""}<div class="grow"><small>Spend Tracker</small><h1>${tab === "home" ? "Overview" : title}</h1></div>
+    <div class="tools">${tab === "home" ? `<button class="bell" data-act="notices" aria-label="Notifications">${BELL}${open ? `<i>${open > 9 ? "9+" : open}</i>` : ""}</button><button class="bell" data-act="profile" aria-label="Profile">${face()}</button>` : tab === "settings" || tab === "profile" ? "" : months}</div>${tab === "home" ? months : ""}`;
   $("view").className = "";
-  $("fab").hidden = tab === "insights" || tab === "settings";
+  $("fab").hidden = tab === "insights" || tab === "settings" || tab === "profile";
+  $("finny").hidden = tab === "profile";
   charts = {};
   $("view").innerHTML = screens[tab]();
   if (animate) { void $("view").offsetWidth; $("view").className = "in"; countUp(); }
@@ -349,6 +390,8 @@ const BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0
 const waiting = () => tx.filter(t => t.time > Date.now() - 30 * 86400000 && L.needsDetail(t) && !["cat", "who", "note"].some(k => state.fix[t.key]?.[k]));
 
 const actions = {
+  profile() { tab = "profile"; scrollTo(0, 0); render(true); },
+  avatar(d) { state.profile.avatar = d.a; save(); render(false); },
   notices() {
     const list = waiting(), done = (state.answered || []).map(a => ({ ...a, t: tx.find(t => t.key === a.key) })).filter(a => a.t);
     const off = N.alertsOn && N.canReadSms() && !N.alertsOn();
@@ -508,6 +551,7 @@ document.addEventListener("pointermove", e => {
   if (chart) scrub(chart, e.clientX);
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "question") actions.ask({}); });
+document.addEventListener("input", e => { const p = e.target.dataset.p; if (p) { state.profile[p] = e.target.value; save(); } });
 document.addEventListener("input", e => { if (e.target.id === "q") { query = e.target.value; $("list").innerHTML = history(); } });
 
 /* Sign-in: Clerk emails a code. The app (not this page) talks to Clerk and keeps the device token. */
@@ -598,7 +642,8 @@ document.addEventListener("keydown", e => {
 });
 
 /* called by the app */
-window.reload = () => { refresh(); render(false); };
+// Redrawing while a profile box is being filled would close the keyboard.
+window.reload = () => { refresh(); if (!document.activeElement?.dataset?.p) render(false); };
 window.aiDone = (path, status, json) => {
   let r = {};
   try { r = JSON.parse(json); } catch (e) { /* not from our service */ }
@@ -632,7 +677,7 @@ window.aiDone = (path, status, json) => {
   render(false);
   drawChat();
 };
-window.back = () => { if (document.body.classList.contains("locked")) auth.step === "code" ? actions.otherEmail() : N.exit(); else if (document.body.classList.contains("open")) close(); else if (document.body.classList.contains("chatting")) ai.history ? actions.history() : actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
+window.back = () => { if (document.body.classList.contains("locked")) auth.step === "code" ? actions.otherEmail() : N.exit(); else if (document.body.classList.contains("open")) close(); else if (tab === "profile" && !document.body.classList.contains("chatting")) { tab = "home"; render(true); } else if (document.body.classList.contains("chatting")) ai.history ? actions.history() : actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
 window.update = (code, tag) => {
   if (code < 0) return toast("Could not check for updates");
   if (!tag) return toast("You have the latest version");
