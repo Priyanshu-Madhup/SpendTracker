@@ -113,7 +113,10 @@ body:has(#fab[hidden]) #finny{bottom:92px}
 .past b,.past span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .looked{display:inline-block;margin-top:8px;font-size:11px;color:var(--soft);border:1px solid var(--line);border-radius:99px;padding:3px 10px}
 .new{animation:rise .3s both}
-.typing{display:flex;gap:5px;padding:13px 0}.typing i{width:7px;height:7px;border-radius:50%;background:var(--soft);animation:blink 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+.working{padding:9px 0;font-size:14px}
+.working span{display:inline-block;color:transparent;background:linear-gradient(90deg,var(--soft) 35%,var(--ink) 50%,var(--soft) 65%) 0 0/300% 100%;-webkit-background-clip:text;background-clip:text;animation:shimmer 1.6s linear infinite,rise .3s both}
+.working span::after{content:"…"}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
 @keyframes blink{40%{opacity:.25;transform:translateY(-3px)}}
 .composer{display:flex;align-items:center;gap:8px;margin:0 12px 14px;padding:6px 6px 6px 8px;border:1px solid var(--line);border-radius:99px;background:var(--card);box-shadow:0 8px 28px #0002}
 .composer input{flex:1;min-width:0;margin:0;border:0;background:none;outline:0}

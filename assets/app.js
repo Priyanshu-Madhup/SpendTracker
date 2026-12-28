@@ -184,6 +184,21 @@ function countUp() {
 }
 
 /* ---------- Finny ---------- */
+/* What Finny is doing right now, shown while it works. The steps follow the real stage of the request. */
+const TABLE_STEP = { transactions: "Fetching your transactions", accounts: "Checking your accounts", subscriptions: "Tracking your subscriptions", budgets: "Looking at your budgets" };
+function stage(...steps) {
+  ai.steps = steps;
+  ai.since = Date.now();
+  clearInterval(stage.timer);
+  stage.timer = setInterval(() => {
+    if (!ai.busy) return clearInterval(stage.timer);
+    const el = $("status"), text = step();
+    if (el && el.textContent !== text) el.outerHTML = status(text);
+  }, 300);
+}
+const step = () => ai.steps?.[Math.min(ai.steps.length - 1, Math.floor((Date.now() - ai.since) / 1600))] || "Thinking";
+const status = text => `<span id="status">${text}</span>`;
+
 /* The model asks for data with queries; they run here and only their results are sent back. */
 function sendJob() {
   const { question, earlier, rounds } = ai.job;
@@ -270,9 +285,9 @@ function drawChat() {
       <p class="soft">I look up what I need on your phone. Only those results go to the AI model.</p>
       <div class="starters">${STARTERS.map(([q, hint]) => `<button data-act="ask" data-q="${q}"><b>${q}</b><span class="soft">${hint}</span></button>`).join("")}</div>
       <button class="chip" data-act="sortAi">Sort "Other" payees with AI</button></div>`;
-  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><span class="avatar">${SPARK}</span><div class="grow"><h1>Finny</h1><small>${ai.busy ? "Looking through your records…" : "Your expense assistant"}</small></div>
+  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><span class="avatar">${SPARK}</span><div class="grow"><h1>Finny</h1><small>${ai.busy ? "Working on it" : "Your expense assistant"}</small></div>
       ${ai.busy ? "" : `${state.chats.length ? `<button class="round" data-act="history" aria-label="Chat history">${CLOCK}</button>` : ""}${ai.log.length ? '<button class="round" data-act="newChat" aria-label="New chat">+</button>' : ""}`}</header>
-    <div id="log">${ai.log.length ? ai.log.map(message).join("") : welcome}${ai.busy ? `<div class="turn"><span class="avatar">${SPARK}</span><div class="typing"><i></i><i></i><i></i></div></div>` : ""}</div>
+    <div id="log">${ai.log.length ? ai.log.map(message).join("") : welcome}${ai.busy ? `<div class="turn"><span class="avatar">${SPARK}</span><div class="working" role="status">${status(step())}</div></div>` : ""}</div>
     <div class="composer"><input id="question" placeholder="Ask Finny anything" maxlength="300" value="${esc(typed)}" autocomplete="off"><button class="send" data-act="ask" aria-label="Send" ${ai.busy ? "disabled" : ""}>↑</button></div>`;
   shown = ai.log.length;
   $("log").scrollTop = $("log").scrollHeight;
@@ -417,6 +432,7 @@ const actions = {
     ai.log.push({ me: true, text: q });
     keep();
     ai.busy = true;
+    stage("Opening your records", "Reading your question", "Tracking down the data", "Still working");
     drawChat();
     ai.job = { question: q, earlier, rounds: [], data: L.db(tx, state.budget, state.catBudget), keys: tx.map(t => t.key) };
     sendJob();
@@ -427,6 +443,7 @@ const actions = {
     const payees = [...new Set(tx.filter(t => t.out && !t.own && t.cat === "Other" && !/\d{5,}|@/.test(t.who)).map(t => t.who))].slice(0, 60);
     if (!payees.length) return toast("Nothing left in Other");
     ai.busy = true;
+    stage("Reading payee names", "Sorting them into categories", "Still working");
     drawChat();
     N.ai("/categorize", JSON.stringify({ payees }));
   },
@@ -458,6 +475,9 @@ window.aiDone = (path, status, json) => {
   if (path === "/ask" && status === 200 && Array.isArray(r.queries) && ai.job && ai.job.rounds.length < 3) {
     const queries = r.queries.slice(0, 4);
     ai.job.rounds.push({ queries, results: queries.map(q => L.query(ai.job.data, q)) });
+    const tables = [...new Set(queries.map(q => TABLE_STEP[q?.table]).filter(Boolean))];
+    stage(...(tables.length ? tables : ["Fetching records"]), "Reading the data", "Writing your answer");
+    drawChat();
     return sendJob();
   }
   ai.busy = false;
