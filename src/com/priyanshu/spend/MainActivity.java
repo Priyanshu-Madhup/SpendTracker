@@ -310,6 +310,24 @@ public class MainActivity extends Activity {
             } });
         }
         @JavascriptInterface public String takeReplies() { return ReplyReceiver.take(MainActivity.this); }
+        @JavascriptInterface public String account() { return Clerk.account(MainActivity.this); }
+        @JavascriptInterface public void signedIn(String email) { store.edit().putString("account", email).apply(); }
+        @JavascriptInterface public void signOut() {
+            store.edit().remove("account").apply();
+            new Thread(new Runnable() { public void run() {
+                Clerk.send(MainActivity.this, "DELETE", "/v1/client", "");
+                Clerk.reset(MainActivity.this);
+            } }).start();
+        }
+        @JavascriptInterface public void clerkReset() { Clerk.reset(MainActivity.this); }
+        @JavascriptInterface public void clerk(final int id, final String path, final String form) {
+            if (!Clerk.allowed(path)) return;
+            new Thread(new Runnable() { public void run() {
+                final Clerk.Reply r = Clerk.send(MainActivity.this, "POST", path, form);
+                final String script = "window.clerkDone(" + id + "," + r.status + "," + JSONObject.quote(r.body) + ")";
+                onUi(new Runnable() { public void run() { web.evaluateJavascript(script, null); } });
+            } }).start();
+        }
         @JavascriptInterface public boolean canLock() { return ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure(); }
         @JavascriptInterface public String version() { return String.valueOf(screensVersion()); }
         @JavascriptInterface public void ready() { ready = true; }

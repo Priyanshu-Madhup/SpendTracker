@@ -130,5 +130,39 @@ const out = process.argv[2] || "shots";
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/sheet-light.png` });
   console.log(errors.length ? errors : "no page errors");
+  const gate = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  gate.on("pageerror", e => errors.push(e.message));
+  await gate.addInitScript(() => {
+    let account = "", calls = window.calls = [];
+    window.Native = { load: () => "{}", save() {}, transactions: () => "[]", shared: () => "[]", canReadSms: () => false, hasSms: () => false, theme() {}, version: () => "2", canLock: () => false, aiReady: () => false,
+      account: () => account, signedIn: e => (account = e), signOut: () => (account = ""), clerkReset() {},
+      clerk: (id, path, form) => setTimeout(() => {
+        calls.push(path + " " + form);
+        const say = (status, body) => window.clerkDone(id, status, JSON.stringify(body));
+        const no = (code, message) => say(422, { errors: [{ code, long_message: message }] });
+        if (path.endsWith("/sign_ins")) return form.includes("new%40") ? no("form_identifier_not_found", "Couldn't find your account.")
+          : say(200, { response: { id: "sia_1", supported_first_factors: [{ strategy: "email_code", email_address_id: "idn_1" }] } });
+        if (path.includes("/attempt_")) return form.includes("code=111111") ? say(200, { response: { status: "complete" } }) : no("form_code_incorrect", "Incorrect code");
+        say(200, { response: { id: "sua_1" } });
+      }, 50) };
+  });
+  await gate.goto(url);
+  await gate.screenshot({ path: `${out}/signin.png` });
+  for (const email of ["new@example.com", "old@example.com"]) {
+    await gate.fill("#email", email);
+    await gate.click('[data-act="sendCode"]');
+    await gate.fill("#otp", "000000");
+    await gate.click('[data-act="verify"]');
+    await gate.waitForSelector(".problem");
+    await gate.screenshot({ path: `${out}/code.png` });
+    await gate.fill("#otp", "111111");
+    await gate.click('[data-act="verify"]');
+    await gate.waitForSelector("#auth", { state: "detached" });
+    await gate.click('nav [data-tab="settings"]');
+    await gate.click('[data-act="signOut"]');
+    await gate.waitForSelector("#email");
+    await gate.evaluate(() => document.querySelector('nav [data-tab="home"]').click());
+  }
+  console.log("sign-in:", (await gate.evaluate(() => window.calls.map(c => c.split(" ")[0].replace("/v1/client/", "")))).join(", "));
   await browser.close();
 })();

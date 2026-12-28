@@ -154,6 +154,7 @@ const screens = {
         <em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">A balance is the last one an alert stated.</p></div>
       <div class="card"><h2>Preferences</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
         <div class="item tap" data-act="owner"><div><b>My name on bank alerts</b><span class="soft">${esc(state.owner) || "Not set: used to spot own transfers"}</span></div></div></div>
+      ${N.account && N.account() ? `<div class="card"><h2>Account</h2><p class="soft">${esc(N.account())}</p><button class="btn ghost" data-act="signOut">Sign out</button></div>` : ""}
       <div class="card"><h2>Data</h2><button class="btn ghost" data-act="paste">Paste a bank alert</button><button class="btn ghost" data-act="csv">Export to spreadsheet (CSV)</button>
         <button class="btn ghost" data-act="backup">Share a backup</button><button class="btn ghost" data-act="restore">Restore a backup</button></div>
       <div class="card"><h2>Updates</h2><p class="soft">Version ${esc(N.version())}</p><button class="btn" data-act="update">Check for updates</button></div>`;
@@ -507,6 +508,93 @@ document.addEventListener("pointermove", e => {
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "question") actions.ask({}); });
 document.addEventListener("input", e => { if (e.target.id === "q") { query = e.target.value; $("list").innerHTML = history(); } });
 
+/* Sign-in: Clerk emails a code. The app (not this page) talks to Clerk and keeps the device token. */
+const auth = { email: "", step: "email", path: "", code: "", busy: false, error: "", jobs: new Map(), next: 0 };
+const clerk = (path, fields) => new Promise((done, fail) => {
+  const id = ++auth.next;
+  auth.jobs.set(id, { done, fail });
+  N.clerk(id, path, new URLSearchParams(fields).toString());
+});
+window.clerkDone = (id, status, json) => {
+  const job = auth.jobs.get(id);
+  if (!job) return;
+  auth.jobs.delete(id);
+  let r = {};
+  try { r = JSON.parse(json); } catch (e) { /* not an answer from Clerk */ }
+  if (status === 200 && r.response) return job.done(r.response);
+  const problem = r.errors?.[0] || {};
+  job.fail({ code: problem.code, message: status ? problem.long_message || problem.message || "Sign-in failed. Try again." : "No connection. Check your internet and try again." });
+};
+/* Sends a code: to sign in, or to sign up if this email is new. */
+async function sendCode(email) {
+  N.clerkReset();
+  try {
+    const found = await clerk("/v1/client/sign_ins", { identifier: email });
+    const factor = (found.supported_first_factors || []).find(f => f.strategy === "email_code");
+    if (!factor) throw { message: "This account cannot sign in with an email code." };
+    auth.path = `/v1/client/sign_ins/${found.id}/attempt_first_factor`;
+    await clerk(`/v1/client/sign_ins/${found.id}/prepare_first_factor`, { strategy: "email_code", email_address_id: factor.email_address_id });
+  } catch (e) {
+    if (e.code !== "form_identifier_not_found") throw e;
+    const made = await clerk("/v1/client/sign_ups", { email_address: email });
+    auth.path = `/v1/client/sign_ups/${made.id}/attempt_verification`;
+    await clerk(`/v1/client/sign_ups/${made.id}/prepare_verification`, { strategy: "email_code" });
+  }
+}
+async function authStep(work) {
+  if (auth.busy) return;
+  auth.busy = true; auth.error = ""; drawAuth();
+  try { await work(); }
+  catch (e) { auth.error = e.message || "Sign-in failed. Try again."; }
+  auth.busy = false; drawAuth();
+}
+function drawAuth() {
+  let el = $("auth");
+  if (!N.account || N.account()) { el?.remove(); document.body.classList.remove("locked"); return; }
+  if (!el) { el = document.createElement("section"); el.id = "auth"; document.body.append(el); }
+  document.body.classList.add("locked");
+  const code = auth.step === "code", off = auth.busy ? " disabled" : "";
+  el.innerHTML = `<h1>Spend Tracker</h1>
+    <p class="soft">${code ? `Enter the code sent to ${esc(auth.email)}` : "Sign in with your email. We send you a code."}</p>
+    ${code ? `<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" value="${esc(auth.code)}">`
+      : `<input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="Email address" value="${esc(auth.email)}">`}
+    ${auth.error ? `<p class="problem" role="alert">${esc(auth.error)}</p>` : ""}
+    <button class="btn" data-act="${code ? "verify" : "sendCode"}"${off}>${auth.busy ? "Please wait…" : code ? "Verify" : "Continue"}</button>
+    ${code ? `<button class="btn ghost" data-act="resend"${off}>Send a new code</button><button class="btn ghost" data-act="otherEmail"${off}>Use another email</button>` : ""}`;
+}
+Object.assign(actions, {
+  sendCode() {
+    if (!/^\S+@\S+\.\S+$/.test(auth.email)) { auth.error = "Enter a valid email address."; return drawAuth(); }
+    authStep(async () => { await sendCode(auth.email); auth.step = "code"; auth.code = ""; });
+  },
+  resend() { authStep(async () => { await sendCode(auth.email); auth.code = ""; toast("New code sent"); }); },
+  verify() {
+    if (!auth.code) return;
+    authStep(async () => {
+      const done = await clerk(auth.path, { strategy: "email_code", code: auth.code });
+      if (done.status !== "complete") throw { message: "Clerk needs another step for this account (" + done.status + ")." };
+      N.signedIn(auth.email);
+      auth.step = "email"; auth.code = "";
+      render(true);
+    });
+  },
+  otherEmail() { auth.step = "email"; auth.error = ""; drawAuth(); },
+  signOut() {
+    N.signOut();
+    auth.step = "email"; auth.email = ""; auth.error = "";
+    render(false);
+    drawAuth();
+  },
+});
+document.addEventListener("input", e => {
+  if (e.target.id === "email") auth.email = e.target.value.trim();
+  if (e.target.id === "otp") auth.code = e.target.value.trim();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "email") actions.sendCode();
+  if (e.key === "Enter" && e.target.id === "otp") actions.verify();
+});
+
 /* called by the app */
 window.reload = () => { refresh(); render(false); };
 window.aiDone = (path, status, json) => {
@@ -542,7 +630,7 @@ window.aiDone = (path, status, json) => {
   render(false);
   drawChat();
 };
-window.back = () => { if (document.body.classList.contains("open")) close(); else if (document.body.classList.contains("chatting")) ai.history ? actions.history() : actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
+window.back = () => { if (document.body.classList.contains("locked")) auth.step === "code" ? actions.otherEmail() : N.exit(); else if (document.body.classList.contains("open")) close(); else if (document.body.classList.contains("chatting")) ai.history ? actions.history() : actions.leaveChat(); else if (tab !== "home") actions.tab({ tab: "home" }); else N.exit(); };
 window.update = (code, tag) => {
   if (code < 0) return toast("Could not check for updates");
   if (!tag) return toast("You have the latest version");
@@ -553,4 +641,5 @@ actions.download = () => { N.download(); close(); };
 refresh();
 load(state.chats[0]);
 render(true);
+drawAuth();
 if (N.ready) N.ready();

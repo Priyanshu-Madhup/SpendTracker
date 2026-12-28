@@ -14,6 +14,7 @@ import org.json.JSONObject;
 public class SmsReceiver extends BroadcastReceiver {
     @Override public void onReceive(final Context context, Intent intent) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction())) return;
+        if (Clerk.account(context).isEmpty()) return; // signed out: stay quiet
         SmsMessage[] parts = Telephony.Sms.Intents.getMessagesFromIntent(intent);
         if (parts == null || parts.length == 0) return;
         String sender = parts[0].getOriginatingAddress();

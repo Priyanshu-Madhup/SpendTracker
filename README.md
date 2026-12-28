@@ -14,6 +14,11 @@ The workflow needs the repository secret `SIGNING_KEY` (base64 of the keystore).
 The app checks the latest release when opened. Changes in `assets/` install by themselves, after a signature check
 against the app's own key. Changes in `src/` or the manifest need a new APK: set `NATIVE` in `build.sh`.
 
+## Sign-in
+Clerk, development instance ("Spend Tracker"), email code only, no passwords. The publishable host is in
+`src/com/priyanshu/spend/Clerk.java`. You stay signed in until you sign out in Settings. Money data stays on the phone
+and is not tied to the account. The AI service does not check the Clerk session yet.
+
 ## AI service
 `server/index.ts` runs as a Railway Function. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`
 in Railway and attach a volume. The first app to ask is paired; change `PAIR_RESET` to pair again.
