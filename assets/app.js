@@ -191,14 +191,23 @@ function sendJob() {
   N.ai("/ask", JSON.stringify({ question, rounds, final: rounds.length >= 3,
     db: { today: today.toDateString(), thisMonth: L.db([{ time: +today, amt: 0, who: "", bank: "Cash" }]).transactions[0].month, earlierChat: earlier, tables: L.SCHEMA } }));
 }
+const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14l.9 2.6 2.6.9-2.6.9L18 21l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
+const STARTERS = [["Review this month", "Totals and where it went"], ["What was my biggest expense?", "The largest single payment"], ["Where can I save?", "Spot spending to trim"], ["What changed from last month?", "Compare the two months"]];
+let shown = 0; // messages already on screen, so only new ones animate
+
 function drawChat() {
-  const starters = ["Review this month", "Where can I save?", "What changed from last month?"];
   const typed = $("question")?.value || "";
-  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><div><h1>Ask Finny</h1><small>Your expense assistant</small></div></header>
-    <div id="log"><div class="msg">Hi, I'm Finny. Ask me anything about your spending. I look up what I need on your phone, and only those results go to the AI model.</div>
-      ${ai.log.map(m => `<div class="msg ${m.me ? "me" : ""}">${esc(m.text)}</div>`).join("")}${ai.busy ? '<div class="msg typing"><i></i><i></i><i></i></div>' : ""}</div>
-    <div class="composer"><div class="chips">${starters.map(q => `<button class="chip" data-act="ask" data-q="${q}">${q}</button>`).join("")}<button class="chip" data-act="sortAi">Sort "Other" payees</button></div>
-      <div class="send"><input id="question" placeholder="Message Finny" maxlength="300" value="${esc(typed)}"><button class="round solid" data-act="ask" aria-label="Send">↑</button></div></div>`;
+  const message = (m, i) => m.me ? `<div class="msg me ${i < shown ? "" : "new"}">${esc(m.text)}</div>`
+    : `<div class="turn ${i < shown ? "" : "new"}"><span class="avatar">${SPARK}</span><div><div class="msg">${esc(m.text).replace(/₹\s?\d[\d,]*(\.\d+)?/g, "<b>$&</b>")}</div>${m.looked ? `<small class="looked">✓ Checked your records · ${m.looked} ${m.looked === 1 ? "query" : "queries"}</small>` : ""}</div></div>`;
+  const welcome = `<div class="welcome"><span class="avatar big-avatar">${SPARK}</span><h2>Ask me about your money</h2>
+      <p class="soft">I look up what I need on your phone. Only those results go to the AI model.</p>
+      <div class="starters">${STARTERS.map(([q, hint]) => `<button data-act="ask" data-q="${q}"><b>${q}</b><span class="soft">${hint}</span></button>`).join("")}</div>
+      <button class="chip" data-act="sortAi">Sort "Other" payees with AI</button></div>`;
+  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><span class="avatar">${SPARK}</span><div class="grow"><h1>Finny</h1><small>${ai.busy ? "Looking through your records…" : "Your expense assistant"}</small></div>
+      ${ai.log.length && !ai.busy ? '<button class="chip" data-act="newChat">New chat</button>' : ""}</header>
+    <div id="log">${ai.log.length ? ai.log.map(message).join("") : welcome}${ai.busy ? `<div class="turn"><span class="avatar">${SPARK}</span><div class="typing"><i></i><i></i><i></i></div></div>` : ""}</div>
+    <div class="composer"><input id="question" placeholder="Ask Finny anything" maxlength="300" value="${esc(typed)}" autocomplete="off"><button class="send" data-act="ask" aria-label="Send" ${ai.busy ? "disabled" : ""}>↑</button></div>`;
+  shown = ai.log.length;
   $("log").scrollTop = $("log").scrollHeight;
 }
 
@@ -321,6 +330,7 @@ const actions = {
   },
   update() { toast("Checking…"); N.checkUpdate(); },
   finny() { drawChat(); document.body.classList.add("chatting"); },
+  newChat() { ai.log = []; ai.job = null; shown = 0; drawChat(); },
   leaveChat() { document.body.classList.remove("chatting"); },
   ask(d) {
     const q = d.q || val("question");
@@ -374,7 +384,7 @@ window.aiDone = (path, status, json) => {
     return sendJob();
   }
   ai.busy = false;
-  const say = text => ai.log.push({ me: false, text });
+  const say = text => ai.log.push({ me: false, text, looked: path === "/ask" && ai.job ? ai.job.rounds.reduce((n, x) => n + x.queries.length, 0) : 0 });
   if (status !== 200) say(r.error || "Could not reach the AI service");
   else if (path === "/ask") say(String(r.answer || "I could not work that out. Try asking it another way."));
   else {

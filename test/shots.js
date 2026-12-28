@@ -31,6 +31,8 @@ const out = process.argv[2] || "shots";
   }
   await page.click('nav [data-tab="insights"]');
   await page.click("#finny");
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/chat-empty.png` });
   await page.click('[data-q="Review this month"]');
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${out}/ai.png` });
