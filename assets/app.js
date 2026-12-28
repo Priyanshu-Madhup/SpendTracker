@@ -108,9 +108,23 @@ const empty = () => `<div class="card empty"><h2>No transactions yet</h2>
 /* The profile is kept with everything else on this phone and is never part of what Finny can query. */
 const AVATARS = ["🙂", "😎", "🤓", "🧑‍💻", "👩‍💼", "👨‍🎓", "🦊", "🐼", "🐯", "🦉", "🚀", "⚡"];
 const PERSON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.4-8 5.3V21h16v-1.7c0-2.9-3.6-5.3-8-5.3z"/></svg>';
-const face = () => AVATARS.includes(state.profile.avatar) ? `<span class="emoji">${state.profile.avatar}</span>` : PERSON;
+const face = (p = state.profile) => AVATARS.includes(p.avatar) ? `<span class="emoji">${p.avatar}</span>` : PERSON;
+/* What is being edited. It becomes the profile only on Save. */
+let draft = null;
+const filled = p => JSON.stringify(Object.keys(p).sort().filter(k => String(p[k]).length).map(k => [k, p[k]]));
+const unsaved = () => Boolean(draft) && filled(draft) !== filled(state.profile);
+const markSave = () => { const b = $("saveProfile"); if (b) { b.disabled = !unsaved(); b.textContent = unsaved() ? "Save changes" : "Saved"; } };
+const myBanks = () => (draft.banks || []).map(n => `<div class="item">${logo(n) || `<span class="dot">${esc(n[0])}</span>`}<div><b>${esc(n)}</b></div><button class="drop-x" data-act="bank" data-b="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></div>`).join("")
+  || '<p class="soft">No bank added yet.</p>';
+function bankOptions(q) {
+  const wanted = q.trim().toLowerCase(), mine = draft.banks || [];
+  return L.banks.filter(n => { const { slug } = L.bankOf(n); return !wanted || n.toLowerCase().includes(wanted) || slug.startsWith(wanted) || n.split(" ").map(w => w[0]).join("").toLowerCase().startsWith(wanted); })
+    .map(n => `<button class="item ${mine.includes(n) ? "on" : ""}" data-act="bank" data-b="${esc(n)}">${logo(n) || `<span class="dot">${esc(n[0])}</span>`}<div><b>${esc(n)}</b></div><em>${mine.includes(n) ? "✓" : ""}</em></button>`).join("")
+    || '<p class="soft">No bank by that name.</p>';
+}
+const bankDrop = open => { $("banklist").hidden = !open; if (open) $("banklist").innerHTML = bankOptions($("bankq").value); };
 function field([key, text, type = "text"]) {
-  const value = state.profile[key] ?? (key === "email" && N.account ? N.account() : "");
+  const value = draft[key] ?? (key === "email" && N.account ? N.account() : "");
   const num = type === "money" || type === "number";
   return `<label class="field"><span>${text}${type === "money" ? " (₹)" : ""}</span><input data-p="${key}" ${type === "money" ? 'class="money"' : ""} type="${type === "date" || type === "email" || type === "tel" ? type : "text"}" ${num ? 'inputmode="numeric"' : ""} maxlength="80" autocomplete="off" value="${esc(value)}"></label>`;
 }
@@ -120,30 +134,16 @@ const FIELDS = {
   "Commitments": [["rent", "Rent", "money"], ["emi", "Loan EMIs", "money"], ["insurance", "Insurance premiums a month", "money"], ["fixed", "Other fixed bills a month", "money"]],
   "Savings and loans": [["savings", "Savings today", "money"], ["invested", "Investments today", "money"], ["loans", "Loans still to repay", "money"], ["target", "Want to save each month", "money"], ["aim", "What you are saving for"]],
 };
-/* What the records already say, so none of it has to be typed. */
-function moneySummary() {
-  const now = L.monthKey(Date.now()), m = L.month(tx, now, Date.now());
-  const past = L.trend(tx, now - 1, 3, Date.now()).filter(x => x.spent);
-  const accounts = L.accounts(tx), known = accounts.filter(a => a.balance !== null);
-  const rows = [
-    ["Balance across accounts", known.length ? money(known.reduce((s, a) => s + a.balance, 0)) : "–"],
-    ["Income this month", money(m.income)], ["Spent this month", money(m.spent)],
-    ["Usual monthly spend", past.length ? money(past.reduce((s, x) => s + x.spent, 0) / past.length) : "–"],
-    ["Monthly budget", state.budget ? money(state.budget) : "Not set"],
-    ["Saved towards goals", money(state.goals.reduce((s, g) => s + (+g.saved || 0), 0))],
-    ["Recurring payments", money(L.recurring(tx).reduce((s, r) => s + r.amt, 0))],
-  ];
-  return `<div class="card"><h2>From your transactions</h2>${rows.map(([k, v]) => `<div class="item"><div><span class="soft">${k}</span></div><em>${v}</em></div>`).join("")}
-    ${accounts.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(bankName(a.bank))}</b><span class="soft">${a.acct ? "··" + esc(a.acct) : ""}</span></div><em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("")}</div>`;
-}
-
 const screens = {
   profile() {
+    draft ||= { ...state.profile, banks: [...(state.profile.banks || [])] };
     return `<div class="note"><b>All your data is stored on this phone only.</b><span>Your profile is not sent to any server or to Finny. Asking Finny does send the transaction records it needs to answer, and sign-in uses your email.</span></div>
-      <div class="card"><div class="portrait">${face()}</div><h2>Choose an avatar</h2><div class="avatars">${AVATARS.map(a => `<button class="${a === state.profile.avatar ? "on" : ""}" data-act="avatar" data-a="${a}" aria-label="Avatar ${a}">${a}</button>`).join("")}</div></div>
+      <div class="card"><div class="portrait">${face(draft)}</div><h2>Choose an avatar</h2><div class="avatars">${AVATARS.map(a => `<button class="${a === draft.avatar ? "on" : ""}" data-act="avatar" data-a="${a}" aria-label="Avatar ${a}">${a}</button>`).join("")}</div></div>
+      <div class="card"><h2>Your bank accounts</h2><div id="mybanks">${myBanks()}</div>
+        <input id="bankq" placeholder="Search banks to add ▾" autocomplete="off" aria-label="Search banks"><div id="banklist" class="drop" hidden></div></div>
       ${Object.entries(FIELDS).map(([title, fields]) => `<div class="card"><h2>${title}</h2>${fields.map(field).join("")}</div>`).join("")}
-      ${moneySummary()}
-      <p class="soft foot">Saved as you type. Bank account, card, PAN and Aadhaar numbers are not needed, so leave them out.</p>`;
+      <p class="soft foot">Bank account, card, PAN and Aadhaar numbers are not needed, so leave them out.</p>
+      <button class="btn savebar" id="saveProfile" data-act="saveProfile" ${unsaved() ? "" : "disabled"}>${unsaved() ? "Save changes" : "Saved"}</button>`;
   },
   home() {
     const m = L.month(tx, at, Date.now()), prev = L.month(tx, at - 1, Date.now());
@@ -391,7 +391,15 @@ const waiting = () => tx.filter(t => t.time > Date.now() - 30 * 86400000 && L.ne
 
 const actions = {
   profile() { tab = "profile"; scrollTo(0, 0); render(true); },
-  avatar(d) { state.profile.avatar = d.a; save(); render(false); },
+  avatar(d) { draft.avatar = d.a; render(false); },
+  bank(d) {
+    const mine = draft.banks || [];
+    draft.banks = mine.includes(d.b) ? mine.filter(n => n !== d.b) : [...mine, d.b];
+    $("mybanks").innerHTML = myBanks();
+    if (!$("banklist").hidden) { const top = $("banklist").scrollTop; bankDrop(true); $("banklist").scrollTop = top; }
+    markSave();
+  },
+  saveProfile() { state.profile = { ...draft }; draft = null; save(); render(false); toast("Profile saved"); },
   notices() {
     const list = waiting(), done = (state.answered || []).map(a => ({ ...a, t: tx.find(t => t.key === a.key) })).filter(a => a.t);
     const off = N.alertsOn && N.canReadSms() && !N.alertsOn();
@@ -551,7 +559,9 @@ document.addEventListener("pointermove", e => {
   if (chart) scrub(chart, e.clientX);
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "question") actions.ask({}); });
-document.addEventListener("input", e => { const p = e.target.dataset.p; if (p) { state.profile[p] = e.target.value; save(); } });
+document.addEventListener("input", e => { const p = e.target.dataset.p; if (p) { draft[p] = e.target.value; markSave(); } else if (e.target.id === "bankq") { bankDrop(true); e.target.scrollIntoView({ block: "start", behavior: "smooth" }); } });
+document.addEventListener("focusin", e => { if (e.target.id === "bankq") { bankDrop(true); e.target.scrollIntoView({ block: "start", behavior: "smooth" }); } });
+document.addEventListener("click", e => { if ($("banklist") && !e.target.closest("#banklist, #bankq, [data-act=bank]")) bankDrop(false); }, true);
 document.addEventListener("input", e => { if (e.target.id === "q") { query = e.target.value; $("list").innerHTML = history(); } });
 
 /* Sign-in: Clerk emails a code. The app (not this page) talks to Clerk and keeps the device token. */
@@ -643,7 +653,7 @@ document.addEventListener("keydown", e => {
 
 /* called by the app */
 // Redrawing while a profile box is being filled would close the keyboard.
-window.reload = () => { refresh(); if (!document.activeElement?.dataset?.p) render(false); };
+window.reload = () => { refresh(); if (!document.activeElement?.dataset?.p && document.activeElement?.id !== "bankq") render(false); };
 window.aiDone = (path, status, json) => {
   let r = {};
   try { r = JSON.parse(json); } catch (e) { /* not from our service */ }

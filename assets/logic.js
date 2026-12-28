@@ -237,5 +237,6 @@
     } catch (e) { return { error: e.message }; }
   }
 
-  root.Logic = { otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
+  const banks = [...new Set(Object.values(BANKS).map(n => n[0]))].sort((a, b) => a.localeCompare(b));
+  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);
