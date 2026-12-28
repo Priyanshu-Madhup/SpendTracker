@@ -1,3 +1,4 @@
+# not committed: build output and signing files
 out/
 shots/
 *.keystore
