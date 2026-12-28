@@ -94,6 +94,8 @@ const out = process.argv[2] || "shots";
   await page.click('#chat [data-act="history"]');
   await page.click('#log [data-act="openChat"]');
   console.log("reopened messages:", await page.$$eval("#log .msg", e => e.length), "cards:", await page.$$eval("#log .cards .item", e => e.length));
+  await page.screenshot({ path: `${out}/chat-bubble.png` });
+  console.log("own bubble width:", await page.$eval("#log .msg.me", e => e.offsetWidth));
   await page.fill("#question", "And food?");
   await page.press("#question", "Enter");
   await page.waitForTimeout(6000);

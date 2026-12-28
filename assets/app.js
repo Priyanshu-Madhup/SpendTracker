@@ -140,7 +140,7 @@ function moneySummary() {
 const screens = {
   profile() {
     return `<div class="note"><b>All your data is stored on this phone only.</b><span>Your profile is not sent to any server or to Finny. Asking Finny does send the transaction records it needs to answer, and sign-in uses your email.</span></div>
-      <div class="card"><div class="me">${face()}</div><h2>Choose an avatar</h2><div class="avatars">${AVATARS.map(a => `<button class="${a === state.profile.avatar ? "on" : ""}" data-act="avatar" data-a="${a}" aria-label="Avatar ${a}">${a}</button>`).join("")}</div></div>
+      <div class="card"><div class="portrait">${face()}</div><h2>Choose an avatar</h2><div class="avatars">${AVATARS.map(a => `<button class="${a === state.profile.avatar ? "on" : ""}" data-act="avatar" data-a="${a}" aria-label="Avatar ${a}">${a}</button>`).join("")}</div></div>
       ${Object.entries(FIELDS).map(([title, fields]) => `<div class="card"><h2>${title}</h2>${fields.map(field).join("")}</div>`).join("")}
       ${moneySummary()}
       <p class="soft foot">Saved as you type. Bank account, card, PAN and Aadhaar numbers are not needed, so leave them out.</p>`;
