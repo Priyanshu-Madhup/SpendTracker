@@ -267,7 +267,7 @@ function load(chat) {
 }
 const when = t => new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 function drawHistory() {
-  $("chat").innerHTML = `<header><button class="round" data-act="history" aria-label="Back">‹</button><div class="grow"><h1>History</h1><small>Saved on this phone</small></div></header>
+  $("chat").innerHTML = `<header><button class="round" data-act="history" aria-label="Back">‹</button><div class="grow"><div class="titlepill plain"><div><h1>History</h1><small>Saved on this phone</small></div></div></div></header>
     <div id="log">${state.chats.length ? state.chats.map(c => `<div class="card past ${c.id === ai.id ? "on" : ""}"><button class="grow" data-act="openChat" data-id="${c.id}"><b>${esc(c.log[0]?.text || "Chat")}</b><span class="soft">${when(c.at)} · ${c.log.length} message${c.log.length === 1 ? "" : "s"}</span></button><button class="round" data-act="dropChat" data-id="${c.id}" aria-label="Delete chat">×</button></div>`).join("") : '<p class="soft">No chats yet.</p>'}</div>`;
 }
 
@@ -285,7 +285,7 @@ function drawChat() {
       <p class="soft">I look up what I need on your phone. Only those results go to the AI model.</p>
       <div class="starters">${STARTERS.map(([q, hint]) => `<button data-act="ask" data-q="${q}"><b>${q}</b><span class="soft">${hint}</span></button>`).join("")}</div>
       <button class="chip" data-act="sortAi">Sort "Other" payees with AI</button></div>`;
-  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><span class="avatar">${SPARK}</span><div class="grow"><h1>Finny</h1><small>${ai.busy ? "Working on it" : "Your expense assistant"}</small></div>
+  $("chat").innerHTML = `<header><button class="round" data-act="leaveChat" aria-label="Back">‹</button><div class="grow"><div class="titlepill"><span class="avatar">${SPARK}</span><div><h1>Finny</h1><small>Your expense assistant</small></div></div></div>
       ${ai.busy ? "" : `${state.chats.length ? `<button class="round" data-act="history" aria-label="Chat history">${CLOCK}</button>` : ""}${ai.log.length ? '<button class="round" data-act="newChat" aria-label="New chat">+</button>' : ""}`}</header>
     <div id="log">${ai.log.length ? ai.log.map(message).join("") : welcome}${ai.busy ? `<div class="turn"><span class="avatar">${SPARK}</span><div class="working" role="status">${status(step())}</div></div>` : ""}</div>
     <div class="composer"><input id="question" placeholder="Ask Finny anything" maxlength="300" value="${esc(typed)}" autocomplete="off"><button class="send" data-act="ask" aria-label="Send" ${ai.busy ? "disabled" : ""}>↑</button></div>`;
