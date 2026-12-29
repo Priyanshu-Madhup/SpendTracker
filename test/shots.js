@@ -19,8 +19,7 @@ const out = process.argv[2] || "shots";
         { key: "u1", time: Date.now() - 60000, amt: 320, out: true, own: false, bank: "SBI", acct: "2222", ref: "", who: "Payment", balance: -1, copies: 1 },
         { key: "u2", time: Date.now() - 120000, amt: 150, out: true, own: false, bank: "SBI", acct: "2222", ref: "", who: "Payment", balance: -1, copies: 1 }]),
       alertsOn: () => false, askAlerts() {},
-      takeReplies: () => { const r = window.replied ? "[]" : JSON.stringify([{ key: "u2", text: "Food, lunch", at: Date.now() }]); window.replied = true; return r; }, canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, balances: () => JSON.stringify([{ bank: "Baroda", acct: "4444", balance: 4227.02, at: Date.now() }, { bank: "Canara", acct: "7777", balance: 125300, at: Date.now() - 2 * day }]),
-      reveal: () => setTimeout(() => window.revealed(true, ""), 100), aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
+      takeReplies: () => { const r = window.replied ? "[]" : JSON.stringify([{ key: "u2", text: "Food, lunch", at: Date.now() }]); window.replied = true; return r; }, canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
       const b = JSON.parse(body);
       if (b.question === "And food?" && !window.dropped) { window.dropped = true; return window.aiDone(p, 0, "{}"); }
       if (b.rounds.length < 2) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
@@ -93,7 +92,7 @@ const out = process.argv[2] || "shots";
   await page.click("#log .cards .item");
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${out}/chat-sheet.png` });
-  await page.click('#sheet .round');
+  await page.click('#sheet [aria-label="Close"]');
   await page.waitForTimeout(400);
   await page.click('#chat [data-act="history"]');
   await page.waitForTimeout(400);
@@ -168,17 +167,19 @@ const out = process.argv[2] || "shots";
   await page.goto(url);
   await page.click('nav [data-tab="activity"]');
   await page.waitForTimeout(900);
-  console.log("balances locked:", await page.$$eval(".bankcard em", e => e.map(x => x.textContent).join(" ")));
-  await page.screenshot({ path: `${out}/balances-locked.png` });
-  await page.click('[data-act="eye"]');
+  console.log("pills:", await page.$$eval(".pills .chip", e => e.map(x => x.textContent).join(", ")), "| balance cards:", await page.$$eval(".bankcard", e => e.length));
+  const shown = () => page.$$eval("#list .item", e => e.length);
+  const all = await shown();
+  await page.click('.pills [data-b="State Bank of India"]');
   await page.waitForTimeout(400);
-  console.log("accounts in settings:", await page.evaluate(() => { document.querySelector('nav [data-tab="settings"]').click(); const n = [...document.querySelectorAll("#view .card")][0].querySelectorAll(".item b"); const names = [...n].map(x => x.textContent).join(", "); document.querySelector('nav [data-tab="activity"]').click(); return names; }));
-  await page.click('[data-act="eye"]');
-  await page.waitForTimeout(400);
-  console.log("balances shown:", await page.$$eval(".bankcard em", e => e.map(x => x.textContent).join(" ")));
-  await page.screenshot({ path: `${out}/balances.png` });
-  await page.evaluate(() => window.hideBalances());
-  console.log("after leaving:", await page.textContent(".bankcard em"));
+  console.log("one bank:", all, "->", await shown(), "|", await page.textContent(".total"));
+  await page.screenshot({ path: `${out}/bank-filter.png` });
+  await page.click('.pills [data-b="HDFC Bank"]');
+  console.log("two banks:", await shown());
+  await page.click('.pills [data-b="HDFC Bank"]');
+  await page.click('.pills [data-b="State Bank of India"]');
+  console.log("toggled off:", await shown(), "| accounts in settings:", await page.evaluate(() => { document.querySelector('nav [data-tab="settings"]').click(); const names = [...document.querySelectorAll("#view .card")[0].querySelectorAll(".item b")].map(x => x.textContent).join(", "); document.querySelector('nav [data-tab="activity"]').click(); return names; }));
+  await page.waitForTimeout(500);
   await page.click('[data-act="dates"]');
   await page.waitForTimeout(500);
   await page.click('[data-act="calMove"][data-d="-1"]');
@@ -204,6 +205,26 @@ const out = process.argv[2] || "shots";
   await page.click('.item[data-act="recurring"]');
   await page.click('[data-act="dropRecurring"]');
   console.log("after delete:", await page.$$eval('.item[data-act="recurring"]', e => e.length));
+  await page.click('nav [data-tab="activity"]');
+  await page.click("#list .item");
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/detail-icons.png` });
+  await page.click('#sheet [data-act="edit"]');
+  await page.fill("#amt", "777");
+  await page.fill("#who", "Edited payee");
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/edit.png` });
+  await page.click('#sheet [data-act="submit"]');
+  await page.waitForTimeout(700);
+  console.log("edited:", (await page.textContent("#list .item")).replace(/\s+/g, " "));
+  const count = await shown();
+  await page.click("#list .item");
+  await page.click('#sheet [data-act="askRemove"]');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/delete.png` });
+  await page.click('#sheet [data-act="remove"]');
+  await page.waitForTimeout(700);
+  console.log("deleted:", count, "->", await shown(), await page.textContent("#list .item b"));
   console.log(errors.length ? errors : "no page errors");
   const gate = await browser.newPage({ viewport: { width: 390, height: 844 } });
   gate.on("pageerror", e => errors.push(e.message));

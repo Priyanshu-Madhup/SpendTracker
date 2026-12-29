@@ -20,7 +20,7 @@ public class LedgerTest {
         Ledger.Tx c = sms("AD-SBIUPI-S", "Dear UPI user A/C X2222 debited by 250.0 on date 27Dec26 trf to Chai Point Refno 600000000002. -SBI", t + 2 * min);
         check(c != null && c.out && c.amt == 250 && c.who.equals("Chai Point"), "sbi debit without Rs");
         Ledger.Tx c2 = sms("VM-SBIINB-S", "Rs.250.00 debited from A/c XX2222 to Chai Point. UPI Ref 600000000002. Avl Bal Rs.1,234.50", t + 3 * min);
-        check(c2 != null && c2.amt == 250 && c2.balance == 1234.50, "balance");
+        check(c2 != null && c2.amt == 250, "balance");
         List<Ledger.Tx> out = Ledger.build(Arrays.asList(a, b, c, c2), "");
         check(out.size() == 2, "transfer joined and repeat removed, got " + out.size());
         check(out.get(0).copies == 2 && !out.get(0).own, "repeat counted once");
@@ -42,19 +42,11 @@ public class LedgerTest {
         check(Ledger.unnamed("Payment") && Ledger.unnamed("UPI 600000000007") && !Ledger.unnamed("Chai Point"), "unnamed payee");
         check(Ledger.categorised("Chai Point") && !Ledger.categorised("Ravi Kumar"), "category from name");
         Ledger.Tx bd = sms("JK-BOBSMS-S", "Rs.1.00 Dr. from A/C XXXXXX4444 and Cr. to asharao@nyes. Ref:000000000011. AvlBal:Rs4227.02(2026:12:29 12:47:20). Not you? Call 18005700/5000-BOB", t);
-        check(bd != null && bd.out && bd.amt == 1 && bd.acct.equals("4444") && bd.ref.equals("000000000011") && bd.balance == 4227.02 && bd.who.equals("asharao@nyes") && bd.bank.equals("Baroda"), "bob debit");
+        check(bd != null && bd.out && bd.amt == 1 && bd.acct.equals("4444") && bd.ref.equals("000000000011") && bd.who.equals("asharao@nyes") && bd.bank.equals("Baroda"), "bob debit");
         Ledger.Tx bc = sms("JK-BOBSMS-S", "Rs.250.00 Cr. to A/C XXXXXX4444. Ref:000000000012. AvlBal:Rs500.00 -BOB", t);
-        check(bc != null && !bc.out && bc.amt == 250 && bc.balance == 500, "bob credit");
+        check(bc != null && !bc.out && bc.amt == 250, "bob credit");
         check(sms("JK-BOBSMS-S", "Dear Customer, Your activation for bob World app has started. Never share OTPs - Bank of Baroda", t) == null, "bob notice");
         check(Ledger.build(Arrays.asList(bd), "Asha Rao").get(0).own, "bob to own upi id");
-        Ledger.Tx only = Ledger.parseBalance("Available balance in your A/c XX1111 as on 29-12-26 is Rs. 5,000.50", "HDFC", t);
-        check(only != null && only.balance == 5000.50 && only.acct.equals("1111"), "balance alert");
-        check(Ledger.parseBalance("Avl Bal in A/c XX4444: INR 900. -BOB", "Baroda", t).balance == 900, "short balance alert");
-        check(Ledger.parseBalance("Maintain a minimum balance of Rs 10000 in your account", "HDFC", t) == null, "minimum balance notice");
-        check(Ledger.parseBalance("123456 is your OTP to check balance Rs 1", "HDFC", t) == null, "otp is not a balance");
-        check(Ledger.parseBalance("Rs.100 debited from A/c XX1111. Avl Bal Rs 50", "HDFC", t) == null, "a payment is not a balance alert");
-        check(Ledger.parseBalance("Balance in your account is Rs 70", null, t) == null, "no bank, no balance");
-        check(Ledger.balances(Arrays.asList(bd), Arrays.asList(Ledger.parseBalance("Avl Bal in A/c XX4444: INR 900", "Baroda", t + 1000))).get(0).balance == 900, "newest balance wins");
         System.out.println(failed == 0 ? "ALL PASS" : failed + " failed");
         if (failed > 0) System.exit(1);
     }

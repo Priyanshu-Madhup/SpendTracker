@@ -7,9 +7,8 @@ out \b(debited|spent|sent|withdrawn|paid)\b|\bDr\b\.?(?= from\b)
 in \b(credited|received|deposited|refunded)\b|\bCr\b\.?(?= to\b)
 acct (?:account|a/c|acct|\bac\b|card)(?:\s*(?:no\.?|number|ending(?:\s+in|\s+with)?))?[\s:]*[x*.]*(\d{3,6})
 ref (?:\bref(?:erence)?\s*(?:no|number)?|refno|\bupi(?: ref)?(?: no)?|\brrn)\s*[.:/ -]*\s*(\d{9,16})
+# Unused since balances were removed; installed apps up to 35 still refuse a rules file without it.
 bal (?:(?:avl|available|clear|a/c)\s*|\b)bal(?:ance)?\b(?:(?!a/c|acct|account)[^0-9xX*]){0,18}?([\d,]+(?:\.\d{1,2})?)
-balfar \bbal(?:ance)?\b(?:(?!debited|credited|spent|paid)[^;]){0,60}?(?:Rs\.?|INR|₹)\s*:?\s*([\d,]+(?:\.\d{1,2})?)
-notbal \b(?:min(?:imum)?\.?|outstanding)\s*(?:monthly |average )?(?:a/c )?bal|balance transfer|wallet|maintain
 bankword \b(HDFC|SBI|ICICI|Axis|Kotak|Canara|PNB|Baroda|Union Bank|IDFC|IndusInd|Federal|Indian Bank|Yes Bank|BOI|IOB)\b
 balskip (?is).*(\b|avl)(bal|balance|limit|lmt)\b[^.]*
 who VPA \S+ \(([^)]+)\)

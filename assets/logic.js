@@ -69,8 +69,8 @@
     return bank.concat(state.manual || []).map(t => {
       const f = fix[t.key] || {};
       if (f.gone) return null;
-      const who = f.who || t.who;
-      return { ...t, who, own: f.own ?? !!t.own, cat: f.cat || (placeholder(who) ? "" : rules[who.toLowerCase()]) || t.cat || (t.out ? categoryOf(who) : "Income"), note: f.note || t.note || "" };
+      const who = f.who || t.who, out = f.out ?? t.out;
+      return { ...t, who, out, amt: f.amt || t.amt, own: f.own ?? !!t.own, cat: f.cat || (placeholder(who) ? "" : rules[who.toLowerCase()]) || t.cat || (out ? categoryOf(who) : "Income"), note: f.note || t.note || "" };
     }).filter(Boolean).sort((a, b) => b.time - a.time);
   }
 
@@ -148,39 +148,15 @@
     return own.concat(recurring(tx).filter(r => !names.has(r.who.trim().toLowerCase()))).sort((a, b) => a.next - b.next);
   }
 
-  /* One entry per account, with the newest balance any alert stated. stated comes from the phone. */
-  function balances(tx, stated) {
-    const list = [];
-    const add = (bank, acct, balance, at) => {
-      if (bank === "Cash" || bank === "Bank") return;
-      const name = bankOf(bank).name, same = list.filter(a => a.name === name);
-      // an alert without an account number belongs to the bank's only account
-      let a = same.find(x => x.acct === acct) || (!acct && same.length === 1 ? same[0] : same.find(x => !x.acct));
-      if (!a) list.push(a = { name, bank, acct, balance: null, at: 0 });
-      if (acct) a.acct = acct;
-      if (balance >= 0 && at >= a.at) { a.balance = balance; a.at = at; }
-    };
-    for (const t of tx) {
-      add(t.bank, t.acct, t.balance, t.time);
-      if (t.toBank) add(t.toBank, t.toAcct || "", -1, 0);
-    }
-    for (const s of stated || []) add(s.bank, s.acct, s.balance, s.at);
-    return list.sort((a, b) => a.name.localeCompare(b.name) || a.acct.localeCompare(b.acct));
-  }
-
-  /* One entry per bank with its newest stated balance. chosen: the banks picked in the profile; none picked means all. */
-  function byBank(tx, stated, chosen) {
+  /* One entry per bank. chosen: the banks picked in the profile; none picked means every bank seen. */
+  function byBank(tx, chosen) {
     const map = new Map();
-    const get = name => map.get(name) || map.set(name, { name, bank: name, acct: "", balance: null, at: 0, in: 0, out: 0 }).get(name);
+    const get = name => map.get(name) || map.set(name, { name, in: 0, out: 0 }).get(name);
     for (const name of chosen || []) get(name);
-    for (const a of balances(tx, stated)) {
-      const b = get(a.name);
-      if (a.balance !== null && a.at >= b.at) Object.assign(b, { acct: a.acct, balance: a.balance, at: a.at });
-      else if (b.balance === null) b.acct ||= a.acct;
-    }
     for (const a of accounts(tx)) {
-      const b = map.get(bankOf(a.bank).name);
-      if (b) { b.in += a.in; b.out += a.out; }
+      if (a.bank === "Bank") continue;
+      const b = get(bankOf(a.bank).name);
+      b.in += a.in; b.out += a.out;
     }
     const list = [...map.values()].filter(b => !chosen?.length || chosen.includes(b.name));
     return list.sort((a, b) => a.name.localeCompare(b.name));
@@ -188,13 +164,12 @@
 
   function accounts(tx) {
     const map = {};
-    const get = (bank, acct) => map[bank + acct] || (map[bank + acct] = { bank, acct, balance: null, at: 0, in: 0, out: 0, n: 0 });
+    const get = (bank, acct) => map[bank + acct] || (map[bank + acct] = { bank, acct, in: 0, out: 0, n: 0 });
     for (const t of tx) { // newest first
       if (t.bank === "Cash") continue;
       const a = get(t.bank, t.acct);
       a.n++;
       if (t.out) a.out += t.amt; else a.in += t.amt;
-      if (t.balance >= 0 && a.balance === null) { a.balance = t.balance; a.at = t.time; }
       if (t.toBank) { const b = get(t.toBank, t.toAcct); b.in += t.amt; b.n++; }
     }
     return Object.values(map);
@@ -215,7 +190,7 @@
       about: "One row per payment or receipt, newest first. Spending is type='expense'. Money moved between the user's own accounts is type='transfer' and is neither spending nor income.",
       fields: { id: "row id, used to show the payment as a card", date: "YYYY-MM-DD", time: "HH:MM", month: "YYYY-MM", weekday: "Monday..Sunday", amount: "rupees, always positive", type: "expense | income | transfer", payee: "who was paid, or who paid", category: CATEGORIES_HINT(), bank: "official bank name, or Cash", to_bank: "receiving bank of a transfer", note: "the user's note" },
     },
-    accounts: { about: "One row per bank account.", fields: { bank: "official bank name", money_in: "all time", money_out: "all time", balance: "last balance an alert stated, or null", balance_date: "YYYY-MM-DD or null" } },
+    accounts: { about: "One row per bank account.", fields: { bank: "official bank name", money_in: "all time", money_out: "all time" } },
     subscriptions: { about: "Payments that repeat, spotted by the app or added by the user.", fields: { payee: "", amount: "rupees", next_expected: "YYYY-MM-DD" } },
     budgets: { about: "Monthly limits the user set. category 'ALL' is the limit for everything.", fields: { category: "", monthly_limit: "rupees" } },
   };
@@ -227,15 +202,14 @@
   /* No UPI IDs, phone, account or reference numbers leave the phone. */
   const clean = s => String(s || "").replace(/\S+@\S+/g, "#").replace(/\d{5,}/g, "#").slice(0, 40);
 
-  function db(tx, budget, catBudget, manual, stated) {
-    const locked = stated === false;
+  function db(tx, budget, catBudget, manual) {
     return {
       transactions: tx.map((t, i) => {
         const d = new Date(t.time);
         return { id: "t" + i, date: ymd(t.time), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, month: ymd(t.time).slice(0, 7), weekday: DAY[d.getDay()], amount: t.amt,
           type: t.own ? "transfer" : t.out ? "expense" : "income", payee: t.own ? "own account" : clean(t.who), category: t.cat, bank: bankOf(t.bank).name, to_bank: t.toBank ? bankOf(t.toBank).name : "", note: clean(t.note) };
       }),
-      accounts: byBank(tx, locked ? [] : stated).map(a => ({ bank: a.name, money_in: a.in, money_out: a.out, balance: locked ? "hidden until unlocked with the eye button in Activity" : a.balance, balance_date: !locked && a.at ? ymd(a.at) : null })),
+      accounts: byBank(tx).map(a => ({ bank: a.name, money_in: a.in, money_out: a.out })),
       subscriptions: subscriptions(tx, manual, Date.now()).map(r => ({ payee: clean(r.who), amount: r.amt, next_expected: ymd(r.next) })),
       budgets: (budget ? [{ category: "ALL", monthly_limit: budget }] : []).concat(Object.entries(catBudget || {}).map(([category, monthly_limit]) => ({ category, monthly_limit }))),
     };
@@ -297,5 +271,5 @@
   }
 
   const banks = [...new Set(Object.values(BANKS).map(n => n[0]))].sort((a, b) => a.localeCompare(b));
-  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, due, subscriptions, balances, byBank, accounts, csv };
+  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, due, subscriptions, byBank, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);

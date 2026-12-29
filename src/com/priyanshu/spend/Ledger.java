@@ -7,7 +7,7 @@ import java.util.regex.*;
 public final class Ledger {
     public static final class Tx {
         public long time;
-        public double amt, balance = -1;
+        public double amt;
         public boolean out, own, sms;
         public String bank = "Bank", acct = "", ref = "", who = "", key = "";
         public String toBank, toAcct; // set when both sides of a move were seen: bank/acct is the sender
@@ -37,7 +37,7 @@ public final class Ledger {
             else if (name.equals("who")) r.who.add(p(value));
             else r.one.put(name, p(value));
         }
-        for (String need : new String[]{"skip", "money", "bare", "out", "in", "acct", "ref", "bal", "bankword", "balskip"})
+        for (String need : new String[]{"skip", "money", "bare", "out", "in", "acct", "ref", "bankword", "balskip"})
             if (!r.one.containsKey(need)) throw new IllegalArgumentException("No rule " + need);
         if (r.who.isEmpty() || r.senders.isEmpty()) throw new IllegalArgumentException("Rules incomplete");
         for (String[] sender : r.senders) if (sender.length != 2) throw new IllegalArgumentException("Bad sender");
@@ -109,7 +109,6 @@ public final class Ledger {
         x.out = out >= 0 && (in < 0 || out < in);
         if ((m = r.one.get("acct").matcher(t)).find()) { String d = m.group(1); x.acct = d.substring(Math.max(0, d.length() - 4)); }
         if ((m = r.one.get("ref").matcher(t)).find()) x.ref = m.group(1);
-        x.balance = balanceIn(r, t);
         x.bank = bankIn(r, t, bank);
         for (Pattern w : r.who) if ((m = w.matcher(t)).find()) { x.who = m.group(1).trim(); break; }
         if (x.who.isEmpty()) x.who = x.out ? "Payment" : "Money in";
@@ -117,49 +116,11 @@ public final class Ledger {
         return x;
     }
 
-    private static double balanceIn(Rules r, String t) {
-        Matcher m = r.one.get("bal").matcher(t);
-        if (m.find()) return num(m.group(1));
-        // "Balance in your account XX1234 is Rs 500": the amount sits further from the word.
-        Pattern far = r.one.get("balfar");
-        if (far != null && (m = far.matcher(t)).find()) return num(m.group(1));
-        return -1;
-    }
-
     private static String bankIn(Rules r, String t, String sender) {
         if (sender != null) return sender;
         Matcher m = r.one.get("bankword").matcher(t.replaceAll("\\S+@\\S+", " "));
         if (!m.find()) return "Bank";
         return m.group(1).length() < 5 ? m.group(1).toUpperCase(Locale.ROOT) : m.group(1);
-    }
-
-    /** An alert that only states a balance, with no money moving. Null for anything else. */
-    public static Tx parseBalance(String raw, String bank, long time) {
-        if (raw == null || parse(raw, bank, time) != null) return null;
-        Rules r = rules;
-        String t = raw.replaceAll("\\s+", " ").trim();
-        if (r.one.get("skip").matcher(t).find()) return null;
-        Pattern not = r.one.get("notbal");
-        if (not != null && not.matcher(t).find()) return null;
-        Tx x = new Tx();
-        x.balance = balanceIn(r, t);
-        x.bank = bankIn(r, t, bank);
-        if (x.balance < 0 || x.bank.equals("Bank")) return null;
-        Matcher m = r.one.get("acct").matcher(t);
-        if (m.find()) { String d = m.group(1); x.acct = d.substring(Math.max(0, d.length() - 4)); }
-        x.time = time;
-        return x;
-    }
-
-    /** The newest stated balance of every account, from payment alerts and balance alerts alike. */
-    public static List<Tx> balances(List<Tx> payments, List<Tx> notices) {
-        List<Tx> all = new ArrayList<Tx>(payments);
-        all.addAll(notices);
-        Collections.sort(all, new Comparator<Tx>() { public int compare(Tx a, Tx b) { return Long.compare(b.time, a.time); } });
-        List<Tx> out = new ArrayList<Tx>();
-        Set<String> seen = new HashSet<String>();
-        for (Tx x : all) if (x.balance >= 0 && seen.add(x.bank + " " + x.acct)) out.add(x);
-        return out;
     }
 
     private static String norm(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", ""); }

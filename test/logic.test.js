@@ -1,7 +1,7 @@
 require("../assets/logic.js");
 const L = globalThis.Logic, assert = require("assert");
 const at = (m, d) => new Date(2026, m, d, 12).getTime();
-const t = (key, time, amt, out, who, extra) => ({ key, time, amt, out, who, bank: "HDFC", acct: "1111", balance: -1, copies: 1, ...extra });
+const t = (key, time, amt, out, who, extra) => ({ key, time, amt, out, who, bank: "HDFC", acct: "1111", copies: 1, ...extra });
 const bank = [
   t("a", at(10, 5), 499, true, "Netflix"), t("b", at(11, 5), 499, true, "Netflix"),
   t("c", at(11, 6), 200, true, "Chai Cafe"), t("d", at(11, 1), 1000, false, "Employer"),
@@ -59,12 +59,9 @@ assert.strictEqual(L.due({ every: "Yearly", first: on(2025, 5, 10) }, on(2026, 1
 assert.strictEqual(L.due({ every: "Monthly", first: on(2027, 0, 5) }, on(2026, 11, 29)), on(2027, 0, 5));
 const own = [{ id: "r1", who: "Rent", amt: 9000, every: "Monthly", first: on(2027, 0, 5) }];
 assert.strictEqual(L.subscriptions([], own, on(2026, 11, 29))[0].who, "Rent");
-const pay = { time: 5, amt: 1, out: true, bank: "Baroda", acct: "4444", balance: 100, who: "x" };
-let cards = L.balances([pay], [{ bank: "Baroda", acct: "", balance: 900, at: 9 }, { bank: "SBI", acct: "2222", balance: 7, at: 1 }]);
-assert.deepStrictEqual(cards.map(c => [c.acct, c.balance]), [["4444", 900], ["2222", 7]]);
-assert.strictEqual(L.db([{ ...pay, cat: "Other", note: "", own: false }], 0, {}, [], false).accounts[0].balance.slice(0, 6), "hidden");
-const many = [{ bank: "HDFC", acct: "", balance: 1, at: 1 }, { bank: "HDFC", acct: "1111", balance: 2, at: 3 }, { bank: "HDFC", acct: "2222", balance: 3, at: 2 }, { bank: "SBI", acct: "9", balance: 4, at: 4 }];
-assert.deepStrictEqual(L.byBank([], many).map(b => [b.acct, b.balance]), [["1111", 2], ["9", 4]]);
-assert.deepStrictEqual(L.byBank([], many, ["HDFC Bank"]).map(b => b.balance), [2]);
-assert.deepStrictEqual(L.byBank([], [], ["Canara Bank"]).map(b => b.balance), [null]);
+const two = [t("a", 2, 10, true, "x"), t("b", 1, 5, false, "y", { acct: "2222" }), t("c", 1, 7, true, "z", { bank: "SBI" })];
+assert.deepStrictEqual(L.byBank(two).map(b => [b.name, b.out, b.in]), [["HDFC Bank", 10, 5], ["State Bank of India", 7, 0]]);
+assert.deepStrictEqual(L.byBank(two, ["Canara Bank"]).map(b => [b.name, b.out]), [["Canara Bank", 0]]);
+const edited = L.merge([t("e", 1, 10, true, "x")], { fix: { e: { amt: 25, out: false, who: "Refund" } } })[0];
+assert.deepStrictEqual([edited.amt, edited.out, edited.who, edited.cat], [25, false, "Refund", "Income"]);
 console.log("logic ok");

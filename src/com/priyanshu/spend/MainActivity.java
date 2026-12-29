@@ -36,7 +36,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final String REPO = "Priyanshu-Madhup/SpendTracker";
     private static final String RELAY = "https://ai-relay-production-5aee35ed.up.railway.app";
-    private static final int ASK_SMS = 1, UNLOCK = 2, ASK_ALERTS = 3, REVEAL = 4;
+    private static final int ASK_SMS = 1, UNLOCK = 2, ASK_ALERTS = 3;
     private static final String RECEIVE = "android.permission.RECEIVE_SMS", POST = "android.permission.POST_NOTIFICATIONS";
     private static MainActivity shown;
     private SharedPreferences store;
@@ -45,7 +45,6 @@ public class MainActivity extends Activity {
     private volatile String downloadUrl;
     private volatile boolean ready, installing;
     private long checkedAt;
-    private volatile String balances = "[]";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -90,28 +89,13 @@ public class MainActivity extends Activity {
         super.onStop();
         if (asking) return;
         unlocked = false;
-        // Balances go back under cover whenever the app is left.
-        if (web != null) web.evaluateJavascript("window.hideBalances && window.hideBalances()", null);
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code != UNLOCK && code != REVEAL) return;
+        if (code != UNLOCK) return;
         asking = false;
-        if (code == REVEAL) { revealed(result == RESULT_OK, ""); return; }
         if (result == RESULT_OK) { unlocked = true; web.setVisibility(View.VISIBLE); }
         else finish();
-    }
-
-    private void revealed(boolean ok, String why) {
-        web.evaluateJavascript("window.revealed && window.revealed(" + ok + "," + JSONObject.quote(why) + ")", null);
-    }
-
-    /** Asks for the fingerprint or screen lock before balances are shown. */
-    private void reveal() {
-        if (asking) return;
-        Intent i = ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).createConfirmDeviceCredentialIntent("Show balances", "Confirm it is you");
-        if (i == null) revealed(false, "nolock");
-        else { asking = true; startActivityForResult(i, REVEAL); }
     }
 
     @Override protected void onResume() { super.onResume(); shown = this; reload(); }
@@ -166,7 +150,7 @@ public class MainActivity extends Activity {
     private synchronized boolean addText(String text) {
         Inbox.rules(this);
         long now = System.currentTimeMillis();
-        if (Ledger.parse(text, null, now) == null && Ledger.parseBalance(text, null, now) == null) return false;
+        if (Ledger.parse(text, null, now) == null) return false;
         try {
             JSONArray a = sharedList();
             a.put(new JSONObject().put("t", System.currentTimeMillis()).put("m", text));
@@ -181,17 +165,12 @@ public class MainActivity extends Activity {
     }
 
     private String collect(String owner) throws JSONException {
-        List<Ledger.Tx> notices = new ArrayList<Ledger.Tx>();
-        List<Ledger.Tx> raw = Inbox.read(this, notices);
-        JSONArray stated = new JSONArray();
-        for (Ledger.Tx x : Ledger.balances(raw, notices))
-            stated.put(new JSONObject().put("bank", x.bank).put("acct", x.acct).put("balance", x.balance).put("at", x.time));
-        balances = stated.toString();
+        List<Ledger.Tx> raw = Inbox.read(this);
         JSONArray out = new JSONArray();
         for (Ledger.Tx x : Ledger.build(raw, owner)) {
             JSONObject o = new JSONObject().put("key", x.key).put("time", x.time).put("amt", x.amt).put("out", x.out)
                     .put("own", x.own).put("bank", x.bank).put("acct", x.acct).put("ref", x.ref).put("who", x.who)
-                    .put("balance", x.balance).put("copies", x.copies);
+                    .put("copies", x.copies);
             if (x.toBank != null) o.put("toBank", x.toBank).put("toAcct", x.toAcct);
             out.put(o);
         }
@@ -352,8 +331,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String transactions(String owner) {
             try { return collect(owner); } catch (JSONException e) { return "[]"; }
         }
-        @JavascriptInterface public String balances() { return balances; }
-        @JavascriptInterface public void reveal() { onUi(new Runnable() { public void run() { MainActivity.this.reveal(); } }); }
         @JavascriptInterface public String shared() { return sharedList().toString(); }
         @JavascriptInterface public void setShared(String s) { store.edit().putString("shared", s).apply(); }
         @JavascriptInterface public boolean addText(String s) { return MainActivity.this.addText(s); }

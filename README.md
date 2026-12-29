@@ -3,7 +3,7 @@
 Black and white expense tracker for Android, built from bank alerts. Java shell, screens in `assets/`, no third-party libraries.
 
 ## Features
-Monthly overview, search and filters, categories, charts, budgets, savings goals, recurring payments, account balances,
+Monthly overview, search and filters, categories, charts, budgets, savings goals, recurring payments, bank filters,
 own-account transfer and duplicate detection, a reply-in-notification prompt for unnamed payments, cash entries, CSV export, backup, app lock, light and dark themes, AI questions.
 
 ## Build and release
