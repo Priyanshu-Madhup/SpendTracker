@@ -555,7 +555,10 @@ const actions = {
     const data = L.db(tx, state.budget, state.catBudget);
     // the latest payments go with the question, so that most answers need one trip to the model, not two
     const latest = { table: "transactions", select: ["id", "date", "payee", "amount", "type", "category", "bank"], order_by: [["date", "desc"]], limit: 15 };
-    ai.job = { question: q, earlier, rounds: [{ queries: [latest], results: [L.query(data, latest)] }], data, keys: tx.map(t => t.key) };
+    // and today's spending by itself: a small model mixes up dates, an empty result it cannot
+    const now = L.db([{ time: Date.now(), amt: 0, who: "", bank: "Cash" }]).transactions[0].date;
+    const todays = { ...latest, where: [["date", "=", now], ["type", "=", "expense"]], order_by: [["amount", "desc"]] };
+    ai.job = { question: q, earlier, rounds: [{ queries: [latest, todays], results: [L.query(data, latest), L.query(data, todays)] }], data, keys: tx.map(t => t.key) };
     sendJob();
   },
   sortAi() {
