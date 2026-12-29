@@ -376,7 +376,14 @@ function monthSheet(year) {
 }
 const val = id => $(id).value.trim();
 const amount = id => Math.round(Math.max(0, Number(val(id).replace(/,/g, "")) || 0) * 100) / 100;
-const options = chosen => L.NAMES.map(c => `<option ${c === chosen ? "selected" : ""}>${c}</option>`).join("");
+/* A dropdown in the app's own style, instead of the phone's picker. val(id) reads the choice. */
+const picker = (id, label, choices, chosen) => `<input type="hidden" id="${id}" value="${esc(chosen)}">
+  <button class="pick" data-act="openPick" aria-label="${label}" aria-expanded="false"><span>${esc(chosen)}</span><i>▾</i></button>
+  <div class="drop" hidden>${choices.map(c => `<button class="item ${c === chosen ? "on" : ""}" data-act="choose" data-for="${id}" data-v="${esc(c)}"><div><b>${esc(c)}</b></div><em>${c === chosen ? "✓" : ""}</em></button>`).join("")}</div>`;
+function showPick(button, open) {
+  button.nextElementSibling.hidden = !open;
+  button.setAttribute("aria-expanded", open);
+}
 const done = () => { save(); refresh(); close(); render(false); if (document.body.classList.contains("chatting")) drawChat(); };
 const fix = (key, change) => { state.fix[key] = { ...state.fix[key], ...change }; };
 
@@ -447,6 +454,23 @@ const actions = {
        <button class="btn ghost" data-act="remove" data-key="${esc(t.key)}">Delete</button></div>`);
     $("sheet").classList.add("detail");
   },
+  openPick(d, button) {
+    const open = button.nextElementSibling.hidden;
+    for (const other of document.querySelectorAll("#sheet .pick")) showPick(other, false);
+    showPick(button, open);
+    if (open) button.nextElementSibling.scrollIntoView({ block: "nearest" });
+  },
+  choose(d) {
+    const input = $(d.for), button = input.nextElementSibling, list = button.nextElementSibling;
+    input.value = d.v;
+    button.firstElementChild.textContent = d.v;
+    for (const item of list.children) {
+      const on = item.dataset.v === d.v;
+      item.classList.toggle("on", on);
+      item.querySelector("em").textContent = on ? "✓" : "";
+    }
+    showPick(button, false);
+  },
   pick(d) {
     $("cat").value = d.c;
     for (const b of document.querySelectorAll("#sheet .cats .chip")) b.classList.toggle("on", b.dataset.c === d.c);
@@ -455,7 +479,7 @@ const actions = {
   remove(d) { fix(d.key, { gone: true }); done(); toast("Deleted"); },
   add() {
     sheet("Add by hand", `<input id="amt" inputmode="decimal" placeholder="Amount in ₹"><input id="who" placeholder="Paid to or received from">
-      <select id="kind"><option>Expense</option><option>Income</option></select><select id="cat">${options("Other")}</select>`, () => {
+      ${picker("kind", "Expense or income", ["Expense", "Income"], "Expense")}${picker("cat", "Category", L.NAMES, "Other")}`, () => {
       if (!amount("amt")) return toast("Enter an amount");
       state.manual.push({ key: "m" + Date.now(), time: Date.now(), amt: amount("amt"), out: val("kind") === "Expense", who: val("who") || "Cash", cat: val("cat"), bank: "Cash", acct: "", balance: -1, copies: 1 });
       at = L.monthKey(Date.now());
@@ -470,7 +494,7 @@ const actions = {
   },
   budget() { sheet("Monthly budget", `<input id="amt" inputmode="numeric" placeholder="Amount in ₹" value="${state.budget || ""}">`, () => { state.budget = amount("amt"); done(); }); },
   catBudget(d) {
-    sheet("Category budget", `<select id="cat">${options(d.cat || "Food")}</select><input id="amt" inputmode="numeric" placeholder="Monthly cap in ₹ (0 removes)" value="${state.catBudget[d.cat] || ""}">`, () => {
+    sheet("Category budget", `${picker("cat", "Category", L.NAMES, d.cat || "Food")}<input id="amt" inputmode="numeric" placeholder="Monthly cap in ₹ (0 removes)" value="${state.catBudget[d.cat] || ""}">`, () => {
       if (amount("amt")) state.catBudget[val("cat")] = amount("amt"); else delete state.catBudget[val("cat")];
       done();
     });
@@ -550,7 +574,7 @@ document.addEventListener("click", e => {
   if (e.target.id === "fab") return actions.add();
   if (e.target.closest("#finny")) return actions.finny();
   const el = e.target.closest("[data-act]");
-  if (el) return actions[el.dataset.act](el.dataset);
+  if (el) return actions[el.dataset.act](el.dataset, el);
   const chart = e.target.closest("[data-chart]");
   if (chart) scrub(chart, e.clientX);
 });

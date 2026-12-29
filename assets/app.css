@@ -111,6 +111,10 @@ nav button.on{background:var(--ink);color:var(--bg);font-weight:700}
 #fab[hidden],#finny[hidden]{display:none}
 .drop{max-height:264px;overflow-y:auto;margin-top:8px;border:1px solid var(--line);border-radius:16px;padding:0 12px;background:var(--bg)}
 .drop[hidden]{display:none}
+.pick{display:flex;justify-content:space-between;align-items:center;width:100%;background:var(--fill);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:13px;font:inherit;margin-bottom:10px;text-align:left}
+.pick i{font-style:normal;color:var(--soft);transition:transform .2s}
+.pick[aria-expanded=true] i{transform:rotate(180deg)}
+.pick+.drop{margin:-2px 0 10px}
 .drop button.item{width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left}
 .drop button.item:not(:first-child){border-top:1px solid var(--line)}
 .drop-x{flex:none;margin-left:auto;width:36px;height:36px;border-radius:50%;border:0;background:var(--fill);color:var(--ink);font-size:20px}
