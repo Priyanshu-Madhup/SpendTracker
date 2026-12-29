@@ -20,6 +20,7 @@ Reply with exactly one JSON object and nothing else:
 The answer can carry cards, drawn by the app from the phone's own records:
 "show":["t4","t9"]  when the answer is about particular payments (at most 10 ids from the transactions table; include "id" in select). Keep the text short then, the card shows payee, date, category, bank and amount.
 "chart":query       when comparing categories, months, payees or banks: a query with one group_by field and one aggregate, ordered and limited to 8.
+"show" and "chart" never go alone: they sit in the same object as "answer", which always says the result in words, like {"answer":"Your biggest was 500 rupees at a shop.","show":["t4"]}
 
 A query:
 {"table":"transactions","where":[["month","=","2026-12"],["type","=","expense"]],"group_by":["category"],"aggregate":[["sum","amount","total"],["count","amount","n"]],"order_by":[["total","desc"]],"limit":10}
@@ -138,7 +139,9 @@ Bun.serve({
     try { found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch { /* not JSON */ }
     if (agent) {
       if (!body.final && Array.isArray(found?.queries) && found.queries.length) return reply(200, { queries: found.queries.slice(0, 4) });
-      if (typeof found?.answer === "string") return reply(200, { answer: found.answer.trim(), show: found.show, chart: found.chart });
+      // a small model sometimes sends the cards and leaves out the words
+      const said = typeof found?.answer === "string" ? found.answer.trim() : "";
+      if (said || found?.show?.length || found?.chart) return reply(200, { answer: said || "Here is what I found.", show: found.show, chart: found.chart });
       // a model that ignored the format and simply answered
       if (!found && !text.startsWith("{")) return reply(200, { answer: text });
       return reply(502, { error: "The model could not form an answer. Try asking it another way." });

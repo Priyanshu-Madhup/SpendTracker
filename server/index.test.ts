@@ -16,9 +16,10 @@ function jwt(email: string, { key = real.privateKey, exp = 60, iss = issuer } = 
 
 const port = 40000 + Math.floor(Math.random() * 10000);
 Object.assign(Bun.env, { PORT: String(port), OPENROUTER_API_KEY: "test", OPENROUTER_MODEL: "test", RAILWAY_VOLUME_MOUNT_PATH: mkdtempSync(`${tmpdir()}/relay-`), CLERK_ISSUER: issuer });
+let model = '{"answer":"ok"}';
 const realFetch = globalThis.fetch;
 globalThis.fetch = ((url: any, init: any) => String(url).includes("openrouter.ai")
-  ? Promise.resolve(Response.json({ choices: [{ message: { content: '{"answer":"ok"}' } }] }))
+  ? Promise.resolve(Response.json({ choices: [{ message: { content: model } }] }))
   : realFetch(url, init)) as typeof fetch;
 await import("./index.ts");
 
@@ -38,4 +39,13 @@ test("who is served", async () => {
   for (let i = 0; i < 98; i++) await ask("b");
   expect(await ask("b")).toBe(429); // one person's day is used up
   expect(await ask("c")).toBe(200);
+});
+
+test("cards sent without words are still an answer", async () => {
+  model = '{"show":["t1"]}';
+  const res = await realFetch(`http://localhost:${port}/ask`, {
+    method: "POST", headers: { "x-app-token": "d".repeat(32), "x-clerk-token": jwt("cards@example.com") },
+    body: JSON.stringify({ question: "q", db: {}, rounds: [] }),
+  });
+  expect(await res.json()).toEqual({ answer: "Here is what I found.", show: ["t1"] });
 });
