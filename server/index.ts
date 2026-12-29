@@ -108,7 +108,8 @@ Bun.serve({
     }
 
     // Some models now and then reply with nothing, so ask again, within the time the app is willing to wait.
-    let text = "", why = "";
+    // Thinking is off: it made replies many times slower. A model that insists on it refuses that, and is asked without it.
+    let text = "", why = "", think = false;
     const started = Date.now(), deadline = started + 55000;
     for (let attempt = 0; attempt < 2 && !text && deadline - Date.now() > 5000; attempt++) {
       // the body can arrive long after the headers, so the time limit covers reading it too
@@ -117,7 +118,7 @@ Bun.serve({
         const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
           headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-          body: JSON.stringify({ model, max_tokens: 4000, reasoning: { effort: "low" }, provider: { sort: "throughput" }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+          body: JSON.stringify({ model, max_tokens: 4000, ...(think ? {} : { reasoning: { effort: "none" } }), messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
           signal: AbortSignal.timeout(deadline - Date.now()),
         });
         status = res.status;
@@ -125,6 +126,7 @@ Bun.serve({
       } catch { /* too slow, or the connection dropped */ }
       // timings only, never the question or the records
       console.log(`${path} model=${model} status=${status} ms=${Date.now() - started} by=${out?.provider || "-"} out_tokens=${out?.usage?.completion_tokens ?? "-"}`);
+      if (status === 400 && !think) { think = true; attempt--; continue; }
       if (status && status !== 200) return reply(502, { error: `OpenRouter did not answer (${status}). Check the key and model name.` });
       text = String(out?.choices?.[0]?.message?.content ?? "").trim();
       why = !out ? "it took too long" : String(out.error?.message || out.choices?.[0]?.finish_reason || "no reply").slice(0, 120);
