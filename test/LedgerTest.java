@@ -47,6 +47,14 @@ public class LedgerTest {
         check(bc != null && !bc.out && bc.amt == 250 && bc.balance == 500, "bob credit");
         check(sms("JK-BOBSMS-S", "Dear Customer, Your activation for bob World app has started. Never share OTPs - Bank of Baroda", t) == null, "bob notice");
         check(Ledger.build(Arrays.asList(bd), "Asha Rao").get(0).own, "bob to own upi id");
+        Ledger.Tx only = Ledger.parseBalance("Available balance in your A/c XX1111 as on 29-12-26 is Rs. 5,000.50", "HDFC", t);
+        check(only != null && only.balance == 5000.50 && only.acct.equals("1111"), "balance alert");
+        check(Ledger.parseBalance("Avl Bal in A/c XX4444: INR 900. -BOB", "Baroda", t).balance == 900, "short balance alert");
+        check(Ledger.parseBalance("Maintain a minimum balance of Rs 10000 in your account", "HDFC", t) == null, "minimum balance notice");
+        check(Ledger.parseBalance("123456 is your OTP to check balance Rs 1", "HDFC", t) == null, "otp is not a balance");
+        check(Ledger.parseBalance("Rs.100 debited from A/c XX1111. Avl Bal Rs 50", "HDFC", t) == null, "a payment is not a balance alert");
+        check(Ledger.parseBalance("Balance in your account is Rs 70", null, t) == null, "no bank, no balance");
+        check(Ledger.balances(Arrays.asList(bd), Arrays.asList(Ledger.parseBalance("Avl Bal in A/c XX4444: INR 900", "Baroda", t + 1000))).get(0).balance == 900, "newest balance wins");
         System.out.println(failed == 0 ? "ALL PASS" : failed + " failed");
         if (failed > 0) System.exit(1);
     }

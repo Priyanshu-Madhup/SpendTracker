@@ -19,7 +19,8 @@ const out = process.argv[2] || "shots";
         { key: "u1", time: Date.now() - 60000, amt: 320, out: true, own: false, bank: "SBI", acct: "2222", ref: "", who: "Payment", balance: -1, copies: 1 },
         { key: "u2", time: Date.now() - 120000, amt: 150, out: true, own: false, bank: "SBI", acct: "2222", ref: "", who: "Payment", balance: -1, copies: 1 }]),
       alertsOn: () => false, askAlerts() {},
-      takeReplies: () => { const r = window.replied ? "[]" : JSON.stringify([{ key: "u2", text: "Food, lunch", at: Date.now() }]); window.replied = true; return r; }, canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
+      takeReplies: () => { const r = window.replied ? "[]" : JSON.stringify([{ key: "u2", text: "Food, lunch", at: Date.now() }]); window.replied = true; return r; }, canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, balances: () => JSON.stringify([{ bank: "Baroda", acct: "4444", balance: 4227.02, at: Date.now() }, { bank: "Canara", acct: "7777", balance: 125300, at: Date.now() - 2 * day }]),
+      reveal: () => setTimeout(() => window.revealed(true, ""), 100), aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
       const b = JSON.parse(body);
       if (b.question === "And food?" && !window.dropped) { window.dropped = true; return window.aiDone(p, 0, "{}"); }
       if (b.rounds.length < 2) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
@@ -163,6 +164,43 @@ const out = process.argv[2] || "shots";
   console.log("picked:", await page.$eval("#cat", e => e.value));
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/sheet-light.png` });
+  await page.goto("about:blank");
+  await page.goto(url);
+  await page.click('nav [data-tab="activity"]');
+  await page.waitForTimeout(900);
+  console.log("balances locked:", await page.$$eval(".bankcard em", e => e.map(x => x.textContent).join(" ")));
+  await page.screenshot({ path: `${out}/balances-locked.png` });
+  await page.click('[data-act="eye"]');
+  await page.waitForTimeout(400);
+  console.log("balances shown:", await page.$$eval(".bankcard em", e => e.map(x => x.textContent).join(" ")));
+  await page.screenshot({ path: `${out}/balances.png` });
+  await page.evaluate(() => window.hideBalances());
+  console.log("after leaving:", await page.textContent(".bankcard em"));
+  await page.click('[data-act="dates"]');
+  await page.waitForTimeout(500);
+  await page.click('[data-act="calMove"][data-d="-1"]');
+  const pick = n => page.click(`#cal .week button >> text="${n}"`);
+  await pick(20); await pick(5);
+  await page.screenshot({ path: `${out}/calendar.png` });
+  await page.click('[data-act="applyDates"]');
+  await page.waitForTimeout(700);
+  console.log("range:", await page.textContent('.chips [data-act="clearDates"]'), "|", await page.textContent(".total"));
+  await page.screenshot({ path: `${out}/range.png` });
+  await page.click('[data-act="clearDates"]');
+  console.log("cleared:", await page.$$eval(".total", e => e.length));
+  await page.click('nav [data-tab="plan"]');
+  await page.click('[data-act="recurring"]');
+  await page.fill("#rname", "House rent");
+  await page.fill("#ramt", "9000");
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/recurring-add.png` });
+  await page.click('#sheet [data-act="submit"]');
+  await page.waitForTimeout(700);
+  console.log("recurring:", await page.textContent('.item[data-act="recurring"]'));
+  await page.screenshot({ path: `${out}/plan-recurring.png`, fullPage: true });
+  await page.click('.item[data-act="recurring"]');
+  await page.click('[data-act="dropRecurring"]');
+  console.log("after delete:", await page.$$eval('.item[data-act="recurring"]', e => e.length));
   console.log(errors.length ? errors : "no page errors");
   const gate = await browser.newPage({ viewport: { width: 390, height: 844 } });
   gate.on("pageerror", e => errors.push(e.message));

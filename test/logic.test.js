@@ -51,4 +51,16 @@ const half = (key, out, bank, time = 0) => ({ key, out, bank, acct: "", amt: 500
 assert.strictEqual(L.otherSide([half("a", true, "SBI"), half("b", false, "HDFC", 6e5)], half("a", true, "SBI")).key, "b");
 assert.strictEqual(L.otherSide([half("b", false, "HDFC"), half("c", false, "ICICI")], half("a", true, "SBI")), null);
 assert.strictEqual(L.otherSide([half("b", false, "HDFC", 36e5)], half("a", true, "SBI")), null);
+const on = (y, m, day) => new Date(y, m, day).getTime();
+assert.strictEqual(L.due({ every: "Monthly", first: on(2026, 0, 31) }, on(2026, 1, 1)), on(2026, 1, 28));
+assert.strictEqual(L.due({ every: "Monthly", first: on(2026, 0, 31) }, on(2026, 2, 1)), on(2026, 2, 31));
+assert.strictEqual(L.due({ every: "Weekly", first: on(2026, 11, 1) }, on(2026, 11, 29)), on(2026, 11, 29));
+assert.strictEqual(L.due({ every: "Yearly", first: on(2025, 5, 10) }, on(2026, 11, 29)), on(2027, 5, 10));
+assert.strictEqual(L.due({ every: "Monthly", first: on(2027, 0, 5) }, on(2026, 11, 29)), on(2027, 0, 5));
+const own = [{ id: "r1", who: "Rent", amt: 9000, every: "Monthly", first: on(2027, 0, 5) }];
+assert.strictEqual(L.subscriptions([], own, on(2026, 11, 29))[0].who, "Rent");
+const pay = { time: 5, amt: 1, out: true, bank: "Baroda", acct: "4444", balance: 100, who: "x" };
+let cards = L.balances([pay], [{ bank: "Baroda", acct: "", balance: 900, at: 9 }, { bank: "SBI", acct: "2222", balance: 7, at: 1 }]);
+assert.deepStrictEqual(cards.map(c => [c.acct, c.balance]), [["4444", 900], ["2222", 7]]);
+assert.strictEqual(L.db([{ ...pay, cat: "Other", note: "", own: false }], 0, {}, [], false).accounts[0].balance.slice(0, 6), "hidden");
 console.log("logic ok");

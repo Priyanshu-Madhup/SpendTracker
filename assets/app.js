@@ -8,8 +8,9 @@ const short = n => (n >= 1e5 ? (n / 1e5).toFixed(1) + "L" : n >= 1e3 ? (n / 1e3)
 const label = k => new Date(Math.floor(k / 12), k % 12, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 const date = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], chats: [], answered: [], owner: "", profile: {}, light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
+const state = Object.assign({ fix: {}, rules: {}, manual: [], budget: 0, catBudget: {}, goals: [], recurring: [], chats: [], answered: [], owner: "", profile: {}, light: false, hide: false, lock: false }, JSON.parse(N.load() || "{}"));
 const ai = { busy: false, log: [] };
+let range = null, revealed = false, stated = [];
 let bank = [], tx = [], tab = "home", at = L.monthKey(Date.now()), filter = "All", query = "";
 
 const save = () => N.save(JSON.stringify(state));
@@ -17,6 +18,7 @@ function refresh() {
   bank = JSON.parse(N.transactions(state.owner));
   takeReplies();
   tx = L.merge(bank, state);
+  stated = N.balances ? JSON.parse(N.balances()) : [];
 }
 /* Answers typed into notifications are saved like any other correction. */
 function takeReplies() {
@@ -104,9 +106,65 @@ const empty = () => `<div class="card empty"><h2>No transactions yet</h2>
   ${N.canReadSms() && !N.hasSms() ? '<button class="btn" data-act="allow">Allow bank SMS</button>' : ""}
   <button class="btn ghost" data-act="paste">Paste a bank alert</button><button class="btn ghost" data-act="add">Add by hand</button></div>`;
 
+/* ---------- calendar ---------- */
+/* The app's own date chooser: one day, or a range by tapping its two ends. */
+let cal = null;
+const dayStart = ms => new Date(ms).setHours(0, 0, 0, 0);
+const openCal = (from, to, isRange) => { const d = new Date(from ?? Date.now()); cal = { from, to, isRange, y: d.getFullYear(), m: d.getMonth() }; };
+const fullDate = ms => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const rangeText = (from, to) => from === to ? fullDate(from) : `${fullDate(from)} – ${fullDate(to)}`;
+function calendar() {
+  const first = new Date(cal.y, cal.m, 1), days = new Date(cal.y, cal.m + 1, 0).getDate(), today = dayStart(Date.now());
+  const cells = Array.from({ length: first.getDay() }, () => "<span></span>");
+  for (let d = 1; d <= days; d++) {
+    const t = new Date(cal.y, cal.m, d).getTime(), end = t === cal.from || t === cal.to;
+    // looking back at payments stops at today; a coming payment may be any day
+    cells.push(`<button class="${end ? "on" : cal.to && t > cal.from && t < cal.to ? "mid" : ""} ${t === today ? "today" : ""}" data-act="calDay" data-t="${t}" ${cal.isRange && t > today ? "disabled" : ""}>${d}</button>`);
+  }
+  const hint = cal.from == null ? "Tap a day" : !cal.isRange ? fullDate(cal.from) : cal.to == null ? `${fullDate(cal.from)} · tap another day for a range` : rangeText(cal.from, cal.to);
+  return `<div id="cal"><div class="years"><button class="round" data-act="calMove" data-d="-1" aria-label="Previous month">‹</button><b>${first.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</b><button class="round" data-act="calMove" data-d="1" aria-label="Next month">›</button></div>
+    <div class="week">${["S", "M", "T", "W", "T", "F", "S"].map(d => `<i>${d}</i>`).join("")}${cells.join("")}</div><p class="soft" id="calHint">${hint}</p></div>`;
+}
+function dateSheet() {
+  openCal(range?.from, range?.to, true);
+  sheet("Filter by date", `${calendar()}<button class="btn" data-act="applyDates">Show transactions</button>`, null, range ? '<button class="btn ghost" data-act="clearDates">Clear dates</button>' : "");
+}
+
+/* ---------- recurring payments ---------- */
+function recurringSheet(id) {
+  const item = state.recurring.find(r => r.id === id);
+  openCal(item ? L.due(item, Date.now()) : dayStart(Date.now()), null, false);
+  sheet(item ? "Edit recurring payment" : "Add recurring payment", `<input id="rname" placeholder="What is it? Rent, gym, Netflix" maxlength="60" value="${esc(item?.who ?? "")}">
+    <input id="ramt" inputmode="decimal" placeholder="Amount in ₹" value="${item?.amt ?? ""}">
+    ${picker("revery", "How often", ["Monthly", "Weekly", "Yearly"], item?.every ?? "Monthly")}<div class="label">Next payment on</div>${calendar()}`,
+    () => {
+      if (!val("rname")) return toast("Give it a name");
+      if (!amount("ramt")) return toast("Enter an amount");
+      // an unchanged date keeps the original one, so the 31st does not slide to the 30th
+      const first = item && cal.from === L.due(item, Date.now()) && val("revery") === item.every ? item.first : cal.from;
+      const made = { id: item?.id ?? "r" + Date.now(), who: val("rname"), amt: amount("ramt"), every: val("revery"), first };
+      state.recurring = [...state.recurring.filter(r => r.id !== made.id), made];
+      done();
+    }, item ? `<button class="btn ghost" data-act="dropRecurring" data-id="${esc(item.id)}">Delete</button>` : "");
+}
+
+/* ---------- balances ---------- */
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.3a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"/></svg>';
+const EYE_OFF = EYE.replace("</svg>", '<path class="slash" d="M4 3l17 18"/></svg>');
+const exact = n => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+function bankCards() {
+  const list = L.balances(tx, stated);
+  if (!list.length) return "";
+  return `<div class="split balhead"><h2>Balances</h2><button class="bell" data-act="eye" aria-label="${revealed ? "Hide balances" : "Show balances"}" aria-pressed="${revealed}">${revealed ? EYE : EYE_OFF}</button></div>
+    <div class="banks">${list.map(a => `<div class="bankcard">${logo(a.bank) || `<span class="dot">${esc(a.name[0])}</span>`}
+      <b>${esc(a.name)}</b><span class="soft">${a.acct ? "··" + esc(a.acct) : "&nbsp;"}</span>
+      <em>${!revealed ? "••••••" : a.balance === null ? "–" : exact(a.balance)}</em>${revealed ? `<span class="soft">${a.balance === null ? "not in alerts yet" : "on " + date(a.at)}</span>` : ""}</div>`).join("")}</div>`;
+}
+
 /* ---------- screens ---------- */
 /* The profile is kept with everything else on this phone and is never part of what Finny can query. */
 const AVATARS = ["🙂", "😎", "🤓", "🧑‍💻", "👩‍💼", "👨‍🎓", "🦊", "🐼", "🐯", "🦉", "🚀", "⚡"];
+const CALENDAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zM5 10v9h14v-9zm2 2h4v4H7z"/></svg>';
 const PERSON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.4-8 5.3V21h16v-1.7c0-2.9-3.6-5.3-8-5.3z"/></svg>';
 const face = (p = state.profile) => AVATARS.includes(p.avatar) ? `<span class="emoji">${p.avatar}</span>` : PERSON;
 /* What is being edited. It becomes the profile only on Save. */
@@ -163,7 +221,8 @@ const screens = {
     ${m.list.length ? `<div class="card"><div class="split"><h2>Recent</h2><span class="soft tap" data-act="tab" data-tab="activity">See all</span></div>${m.list.slice(0, 5).map(row).join("")}</div>` : empty()}`;
   },
   activity() {
-    return `<input id="q" placeholder="Search payee, category, amount or note" value="${esc(query)}">
+    return `${bankCards()}<div class="search"><input id="q" placeholder="Search payee, category, amount or note" value="${esc(query)}"><button data-act="dates" class="${range ? "on" : ""}" aria-label="Filter by date">${CALENDAR}</button></div>
+      ${range ? `<div class="chips"><button class="chip on" data-act="clearDates" aria-label="Clear dates">${rangeText(range.from, range.to)} ×</button></div>` : ""}
       <div class="chips">${["All", "Expense", "Income", "Transfer"].map(f => `<button class="chip ${f === filter ? "on" : ""}" data-act="filter" data-f="${f}">${f}</button>`).join("")}</div>
       <div id="list">${history()}</div>`;
   },
@@ -180,19 +239,18 @@ const screens = {
       <div class="card"><h2>Top payees</h2>${m.merchants.slice(0, 5).map(x => `<div class="item tap" data-act="payee" data-name="${esc(x.name)}"><div><b>${esc(x.name)}</b><span class="soft">${x.n} payment${x.n > 1 ? "s" : ""}</span></div><em>${money(x.total)}</em></div>`).join("") || '<p class="soft">None yet.</p>'}</div>`;
   },
   plan() {
-    const m = L.month(tx, at, Date.now()), spent = Object.fromEntries(m.cats), rec = L.recurring(tx);
+    const m = L.month(tx, at, Date.now()), spent = Object.fromEntries(m.cats), rec = L.subscriptions(tx, state.recurring, Date.now());
     const budgets = Object.entries(state.catBudget);
     return `<div class="card"><div class="split"><h2>Category budgets</h2><button class="chip" data-act="catBudget">Add</button></div>
         ${budgets.map(([c, b]) => `<div class="item tap" data-act="catBudget" data-cat="${esc(c)}"><div><div class="split"><b>${esc(c)}</b><span class="soft">${money(spent[c] || 0)} / ${money(b)}</span></div>${track((spent[c] || 0) / b)}${(spent[c] || 0) > b ? '<span class="soft">Over budget</span>' : ""}</div></div>`).join("") || '<p class="soft">Cap what you spend on food, shopping and so on.</p>'}</div>
       <div class="card"><div class="split"><h2>Savings goals</h2><button class="chip" data-act="goal">Add</button></div>
         ${state.goals.map((g, i) => `<div class="item tap" data-act="goal" data-i="${i}"><div><div class="split"><b>${esc(g.name)}</b><span class="soft">${money(g.saved)} / ${money(g.target)}</span></div>${track(g.saved / g.target)}</div></div>`).join("") || '<p class="soft">Name a goal and track what you put aside.</p>'}</div>
-      <div class="card"><h2>Recurring payments</h2>${rec.map(r => `<div class="item"><div><b>${esc(r.who)}</b><span class="soft">Expected about ${date(r.next)}</span></div><em>${money(r.amt)}</em></div>`).join("") || '<p class="soft">Shows up once a payment repeats a month apart.</p>'}</div>`;
+      <div class="card"><div class="split"><h2>Recurring payments</h2><button class="chip" data-act="recurring">Add</button></div>${rec.map(r => `<div class="item ${r.id ? `tap" data-act="recurring" data-id="${esc(r.id)}` : ""}"><div><b>${esc(r.who)}</b><span class="soft">${r.id ? r.every + " · next " : "Expected about "}${date(r.next)}</span></div><em>${money(r.amt)}</em></div>`).join("") || '<p class="soft">Add rent, a subscription or an EMI. Payments that repeat a month apart also show up here.</p>'}</div>`;
   },
   settings() {
     const acc = L.accounts(tx);
     const sw = (k, text) => `<div class="item tap" data-act="toggle" data-k="${k}"><div><b>${text}</b></div><em>${state[k] ? "On" : "Off"}</em></div>`;
-    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(bankName(a.bank))}</b><span class="soft">${a.acct ? "··" + esc(a.acct) + " · " : ""}In ${money(a.in)} · Out ${money(a.out)}</span></div>
-        <em>${a.balance === null ? "" : money(a.balance)}</em></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">A balance is the last one an alert stated.</p></div>
+    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(bankName(a.bank))}</b><span class="soft">${a.acct ? "··" + esc(a.acct) + " · " : ""}In ${money(a.in)} · Out ${money(a.out)}</span></div></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">Balances are in Activity, behind your fingerprint or screen lock.</p></div>
       <div class="card"><h2>Preferences</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
         <div class="item tap" data-act="owner"><div><b>My name on bank alerts</b><span class="soft">${esc(state.owner) || "Not set: used to spot own transfers"}</span></div></div></div>
       ${N.account && N.account() ? `<div class="card"><h2>Account</h2><p class="soft">${esc(N.account())}</p><button class="btn ghost" data-act="signOut">Sign out</button></div>` : ""}
@@ -204,13 +262,15 @@ const screens = {
 
 function history() {
   const q = query.trim().toLowerCase();
-  const list = tx.filter(t => (q ? true : L.monthKey(t.time) === at) &&
+  const list = tx.filter(t => (range ? t.time >= range.from && t.time < new Date(range.to).setHours(24) : q ? true : L.monthKey(t.time) === at) &&
     (filter === "All" || filter === (t.own ? "Transfer" : t.out ? "Expense" : "Income")) &&
-    (!q || `${t.who} ${t.cat} ${t.amt} ${t.note} ${t.bank} ${bankName(t.bank)}`.toLowerCase().includes(q))).slice(0, 200);
-  if (!list.length) return q || filter !== "All" ? '<div class="empty">Nothing matches</div>' : empty();
+    (!q || `${t.who} ${t.cat} ${t.amt} ${t.note} ${t.bank} ${bankName(t.bank)}`.toLowerCase().includes(q)));
+  const sum = out => money(list.filter(t => t.out === out && !t.own).reduce((s, t) => s + t.amt, 0));
+  const total = range && list.length ? `<p class="soft total">${list.length} transaction${list.length === 1 ? "" : "s"} · ${sum(true)} spent · ${sum(false)} received</p>` : "";
+  if (!list.length) return q || range || filter !== "All" ? '<div class="empty">Nothing matches</div>' : empty();
   const days = new Map();
-  for (const t of list) { const d = new Date(t.time).toDateString(); (days.get(d) || days.set(d, []).get(d)).push(t); }
-  return [...days].map(([d, l]) => `<div class="day soft"><span>${esc(d.slice(0, 10))}</span><span>${money(l.filter(t => t.out && !t.own).reduce((s, t) => s + t.amt, 0))} spent</span></div><div class="card">${l.map(row).join("")}</div>`).join("");
+  for (const t of list.slice(0, 200)) { const d = new Date(t.time).toDateString(); (days.get(d) || days.set(d, []).get(d)).push(t); }
+  return total + [...days].map(([d, l]) => `<div class="day soft"><span>${esc(d.slice(0, 10))}</span><span>${money(l.filter(t => t.out && !t.own).reduce((s, t) => s + t.amt, 0))} spent</span></div><div class="card">${l.map(row).join("")}</div>`).join("");
 }
 
 const TABS = [["home", "Home"], ["activity", "Activity"], ["insights", "Insights"], ["plan", "Plan"], ["settings", "Settings"]];
@@ -424,11 +484,33 @@ const actions = {
   cat(d) { slice = slice === d.c ? null : d.c; render(false); },
   seeCat() { listSheet(slice, paid(L.month(tx, at, Date.now()).list).filter(t => t.cat === slice)); },
   payee(d) { listSheet(d.name, paid(L.month(tx, at, Date.now()).list).filter(t => t.who.toLowerCase() === d.name.toLowerCase())); },
-  tab(d) { picked = {}; slice = null; tab = d.tab; scrollTo(0, 0); render(true); },
-  month(d) { picked = {}; slice = null; at += +d.d; render(true); },
+  dates() { dateSheet(); },
+  calMove(d) { const x = new Date(cal.y, cal.m + +d.d, 1); cal.y = x.getFullYear(); cal.m = x.getMonth(); $("cal").outerHTML = calendar(); },
+  calDay(d) {
+    const t = +d.t;
+    if (!cal.isRange) cal.from = t;
+    else if (cal.from == null || cal.to != null) { cal.from = t; cal.to = null; }
+    else { cal.to = Math.max(t, cal.from); cal.from = Math.min(t, cal.from); }
+    $("cal").outerHTML = calendar();
+  },
+  applyDates() {
+    if (cal.from == null) return toast("Tap a day first");
+    range = { from: cal.from, to: cal.to ?? cal.from };
+    close(); render(true);
+  },
+  clearDates() { range = null; close(); render(false); },
+  recurring(d) { recurringSheet(d.id); },
+  dropRecurring(d) { state.recurring = state.recurring.filter(r => r.id !== d.id); done(); },
+  eye() {
+    if (revealed) { revealed = false; return render(false); }
+    if (!N.reveal) return toast("Update the app to see balances");
+    N.reveal();
+  },
+  tab(d) { revealed = false; range = null; picked = {}; slice = null; tab = d.tab; scrollTo(0, 0); render(true); },
+  month(d) { range = null; picked = {}; slice = null; at += +d.d; render(true); },
   pickMonth() { monthSheet(Math.floor(at / 12)); },
   pickYear(d) { monthSheet(+d.y); },
-  goMonth(d) { picked = {}; slice = null; at = +d.k; close(); render(true); },
+  goMonth(d) { range = null; picked = {}; slice = null; at = +d.k; close(); render(true); },
   filter(d) { filter = d.f; render(false); },
   open(d) {
     const t = tx.find(x => x.key === d.key);
@@ -552,7 +634,7 @@ const actions = {
     ai.busy = true;
     stage("Opening your records", "Reading your question", "Tracking down the data", "Still working");
     drawChat();
-    const data = L.db(tx, state.budget, state.catBudget);
+    const data = L.db(tx, state.budget, state.catBudget, state.recurring, revealed ? stated : false);
     // the latest payments go with the question, so that most answers need one trip to the model, not two
     const latest = { table: "transactions", select: ["id", "date", "payee", "amount", "type", "category", "bank"], order_by: [["date", "desc"]], limit: 15 };
     // and today's spending by itself: a small model mixes up dates, an empty result it cannot
@@ -682,6 +764,11 @@ document.addEventListener("keydown", e => {
 });
 
 /* called by the app */
+window.revealed = (ok, why) => {
+  if (why === "nolock") return toast("Set a screen lock on your phone first");
+  if (ok) { revealed = true; render(false); }
+};
+window.hideBalances = () => { if (revealed) { revealed = false; render(false); } };
 // Redrawing while a profile box is being filled would close the keyboard.
 window.reload = () => { refresh(); if (!document.activeElement?.dataset?.p && document.activeElement?.id !== "bankq") render(false); };
 window.aiDone = (path, status, json) => {

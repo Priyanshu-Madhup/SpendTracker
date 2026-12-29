@@ -47,7 +47,10 @@ final class Inbox {
         try { Ledger.use(new String(Update.read(in, 1 << 20), "UTF-8")); } finally { in.close(); }
     }
 
-    static List<Ledger.Tx> read(Context context) {
+    static List<Ledger.Tx> read(Context context) { return read(context, new ArrayList<Ledger.Tx>()); }
+
+    /** Payments are returned; alerts that only state a balance are added to notices. */
+    static List<Ledger.Tx> read(Context context, List<Ledger.Tx> notices) {
         rules(context);
         List<Ledger.Tx> raw = new ArrayList<Ledger.Tx>();
         if (context.checkSelfPermission("android.permission.READ_SMS") == PackageManager.PERMISSION_GRANTED) {
@@ -61,6 +64,7 @@ final class Inbox {
                         if (bank == null) continue;
                         Ledger.Tx x = Ledger.parse(c.getString(1), bank, c.getLong(2));
                         if (x != null) { x.sms = true; raw.add(x); }
+                        else if ((x = Ledger.parseBalance(c.getString(1), bank, c.getLong(2))) != null) notices.add(x);
                     }
                     c.close();
                 }
@@ -73,6 +77,7 @@ final class Inbox {
                 if (o == null) continue;
                 Ledger.Tx x = Ledger.parse(o.optString("m"), null, o.optLong("t"));
                 if (x != null) raw.add(x);
+                else if ((x = Ledger.parseBalance(o.optString("m"), null, o.optLong("t"))) != null) notices.add(x);
             }
         } catch (JSONException e) { /* nothing shared */ }
         return raw;

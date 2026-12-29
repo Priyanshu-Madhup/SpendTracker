@@ -128,6 +128,46 @@
     return out.sort((a, b) => a.next - b.next);
   }
 
+  /* The next date of a payment the user added: first is any one date it falls on. */
+  function due(item, now) {
+    const today = new Date(now).setHours(0, 0, 0, 0), first = new Date(item.first);
+    const nth = k => {
+      if (item.every === "Weekly") return new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7 * k).getTime();
+      const month = first.getMonth() + k * (item.every === "Yearly" ? 12 : 1);
+      // the 31st falls on the last day of a shorter month
+      return new Date(first.getFullYear(), month, Math.min(first.getDate(), new Date(first.getFullYear(), month + 1, 0).getDate())).getTime();
+    };
+    let k = 0;
+    while (nth(k) < today) k++;
+    return nth(k);
+  }
+
+  /* The user's own recurring payments, then the spotted ones that are not already among them. */
+  function subscriptions(tx, manual, now) {
+    const own = (manual || []).map(m => ({ ...m, next: due(m, now) })), names = new Set(own.map(m => m.who.trim().toLowerCase()));
+    return own.concat(recurring(tx).filter(r => !names.has(r.who.trim().toLowerCase()))).sort((a, b) => a.next - b.next);
+  }
+
+  /* One entry per account, with the newest balance any alert stated. stated comes from the phone. */
+  function balances(tx, stated) {
+    const list = [];
+    const add = (bank, acct, balance, at) => {
+      if (bank === "Cash" || bank === "Bank") return;
+      const name = bankOf(bank).name, same = list.filter(a => a.name === name);
+      // an alert without an account number belongs to the bank's only account
+      let a = same.find(x => x.acct === acct) || (!acct && same.length === 1 ? same[0] : same.find(x => !x.acct));
+      if (!a) list.push(a = { name, bank, acct, balance: null, at: 0 });
+      if (acct) a.acct = acct;
+      if (balance >= 0 && at >= a.at) { a.balance = balance; a.at = at; }
+    };
+    for (const t of tx) {
+      add(t.bank, t.acct, t.balance, t.time);
+      if (t.toBank) add(t.toBank, t.toAcct || "", -1, 0);
+    }
+    for (const s of stated || []) add(s.bank, s.acct, s.balance, s.at);
+    return list.sort((a, b) => a.name.localeCompare(b.name) || a.acct.localeCompare(b.acct));
+  }
+
   function accounts(tx) {
     const map = {};
     const get = (bank, acct) => map[bank + acct] || (map[bank + acct] = { bank, acct, balance: null, at: 0, in: 0, out: 0, n: 0 });
@@ -158,7 +198,7 @@
       fields: { id: "row id, used to show the payment as a card", date: "YYYY-MM-DD", time: "HH:MM", month: "YYYY-MM", weekday: "Monday..Sunday", amount: "rupees, always positive", type: "expense | income | transfer", payee: "who was paid, or who paid", category: CATEGORIES_HINT(), bank: "official bank name, or Cash", to_bank: "receiving bank of a transfer", note: "the user's note" },
     },
     accounts: { about: "One row per bank account.", fields: { bank: "official bank name", money_in: "all time", money_out: "all time", balance: "last balance an alert stated, or null", balance_date: "YYYY-MM-DD or null" } },
-    subscriptions: { about: "Payments that repeat monthly.", fields: { payee: "", amount: "rupees", next_expected: "YYYY-MM-DD" } },
+    subscriptions: { about: "Payments that repeat, spotted by the app or added by the user.", fields: { payee: "", amount: "rupees", next_expected: "YYYY-MM-DD" } },
     budgets: { about: "Monthly limits the user set. category 'ALL' is the limit for everything.", fields: { category: "", monthly_limit: "rupees" } },
   };
   function CATEGORIES_HINT() { return "Food | Groceries | Transport | Shopping | Bills | Entertainment | Health | Education | Software | Cash | Income | Other"; }
@@ -169,15 +209,17 @@
   /* No UPI IDs, phone, account or reference numbers leave the phone. */
   const clean = s => String(s || "").replace(/\S+@\S+/g, "#").replace(/\d{5,}/g, "#").slice(0, 40);
 
-  function db(tx, budget, catBudget) {
+  function db(tx, budget, catBudget, manual, stated) {
+    const locked = stated === false, known = locked ? [] : balances(tx, stated);
+    const balanceOf = a => known.find(k => k.name === bankOf(a.bank).name && (k.acct === a.acct || !a.acct));
     return {
       transactions: tx.map((t, i) => {
         const d = new Date(t.time);
         return { id: "t" + i, date: ymd(t.time), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, month: ymd(t.time).slice(0, 7), weekday: DAY[d.getDay()], amount: t.amt,
           type: t.own ? "transfer" : t.out ? "expense" : "income", payee: t.own ? "own account" : clean(t.who), category: t.cat, bank: bankOf(t.bank).name, to_bank: t.toBank ? bankOf(t.toBank).name : "", note: clean(t.note) };
       }),
-      accounts: accounts(tx).map(a => ({ bank: bankOf(a.bank).name, money_in: a.in, money_out: a.out, balance: a.balance, balance_date: a.at ? ymd(a.at) : null })),
-      subscriptions: recurring(tx).map(r => ({ payee: clean(r.who), amount: r.amt, next_expected: ymd(r.next) })),
+      accounts: accounts(tx).map(a => ({ bank: bankOf(a.bank).name, money_in: a.in, money_out: a.out, balance: locked ? "hidden until unlocked with the eye button in Activity" : balanceOf(a)?.balance ?? null, balance_date: !locked && balanceOf(a)?.at ? ymd(balanceOf(a).at) : null })),
+      subscriptions: subscriptions(tx, manual, Date.now()).map(r => ({ payee: clean(r.who), amount: r.amt, next_expected: ymd(r.next) })),
       budgets: (budget ? [{ category: "ALL", monthly_limit: budget }] : []).concat(Object.entries(catBudget || {}).map(([category, monthly_limit]) => ({ category, monthly_limit }))),
     };
   }
@@ -238,5 +280,5 @@
   }
 
   const banks = [...new Set(Object.values(BANKS).map(n => n[0]))].sort((a, b) => a.localeCompare(b));
-  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, accounts, csv };
+  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, due, subscriptions, balances, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);
