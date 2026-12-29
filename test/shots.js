@@ -22,8 +22,8 @@ const out = process.argv[2] || "shots";
       takeReplies: () => { const r = window.replied ? "[]" : JSON.stringify([{ key: "u2", text: "Food, lunch", at: Date.now() }]); window.replied = true; return r; }, canReadSms: () => true, hasSms: () => true, theme() {}, version: () => "2", canLock: () => true, aiReady: () => true, aiUrl: () => "https://example.com", ai: (p, body) => setTimeout(() => {
       const b = JSON.parse(body);
       if (b.question === "And food?" && !window.dropped) { window.dropped = true; return window.aiDone(p, 0, "{}"); }
-      if (!b.rounds.length) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
-      const top = b.rounds[0].results[0].rows[0];
+      if (b.rounds.length < 2) return window.aiDone(p, 200, JSON.stringify({ queries: [{ table: "transactions", where: [["type", "=", "expense"]], order_by: [["amount", "desc"]], limit: 1 }] }));
+      const top = b.rounds[1].results[0].rows[0];
       window.aiDone(p, 200, JSON.stringify({ answer: `Your highest single expense was ₹${top.amount} to ${top.payee}.`, show: [top.id], chart: { table: "transactions", where: [["type", "=", "expense"]], group_by: ["category"], aggregate: [["sum", "amount", "total"]], order_by: [["total", "desc"]], limit: 5 } }));
     }, 1200) };
   });

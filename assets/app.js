@@ -262,7 +262,7 @@ const status = text => `<span id="status">${text}</span>`;
 function sendJob() {
   const { question, earlier, rounds } = ai.job;
   const today = new Date();
-  N.ai("/ask", JSON.stringify({ question, rounds, final: rounds.length >= 3,
+  N.ai("/ask", JSON.stringify({ question, rounds, final: rounds.length >= 4,
     db: { today: today.toDateString(), thisMonth: L.db([{ time: +today, amt: 0, who: "", bank: "Cash" }]).transactions[0].month, earlierChat: earlier, tables: L.SCHEMA } }));
 }
 const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14l.9 2.6 2.6.9-2.6.9L18 21l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
@@ -552,7 +552,10 @@ const actions = {
     ai.busy = true;
     stage("Opening your records", "Reading your question", "Tracking down the data", "Still working");
     drawChat();
-    ai.job = { question: q, earlier, rounds: [], data: L.db(tx, state.budget, state.catBudget), keys: tx.map(t => t.key) };
+    const data = L.db(tx, state.budget, state.catBudget);
+    // the latest payments go with the question, so that most answers need one trip to the model, not two
+    const latest = { table: "transactions", select: ["id", "date", "payee", "amount", "type", "category", "bank"], order_by: [["date", "desc"]], limit: 15 };
+    ai.job = { question: q, earlier, rounds: [{ queries: [latest], results: [L.query(data, latest)] }], data, keys: tx.map(t => t.key) };
     sendJob();
   },
   sortAi() {
@@ -681,7 +684,7 @@ window.reload = () => { refresh(); if (!document.activeElement?.dataset?.p && do
 window.aiDone = (path, status, json) => {
   let r = {};
   try { r = JSON.parse(json); } catch (e) { /* not from our service */ }
-  if (path === "/ask" && status === 200 && Array.isArray(r.queries) && ai.job && ai.job.rounds.length < 3) {
+  if (path === "/ask" && status === 200 && Array.isArray(r.queries) && ai.job && ai.job.rounds.length < 4) {
     const queries = r.queries.slice(0, 4);
     ai.job.rounds.push({ queries, results: queries.map(q => L.query(ai.job.data, q)) });
     const tables = [...new Set(queries.map(q => TABLE_STEP[q?.table]).filter(Boolean))];
