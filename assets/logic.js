@@ -168,6 +168,24 @@
     return list.sort((a, b) => a.name.localeCompare(b.name) || a.acct.localeCompare(b.acct));
   }
 
+  /* One entry per bank with its newest stated balance. chosen: the banks picked in the profile; none picked means all. */
+  function byBank(tx, stated, chosen) {
+    const map = new Map();
+    const get = name => map.get(name) || map.set(name, { name, bank: name, acct: "", balance: null, at: 0, in: 0, out: 0 }).get(name);
+    for (const name of chosen || []) get(name);
+    for (const a of balances(tx, stated)) {
+      const b = get(a.name);
+      if (a.balance !== null && a.at >= b.at) Object.assign(b, { acct: a.acct, balance: a.balance, at: a.at });
+      else if (b.balance === null) b.acct ||= a.acct;
+    }
+    for (const a of accounts(tx)) {
+      const b = map.get(bankOf(a.bank).name);
+      if (b) { b.in += a.in; b.out += a.out; }
+    }
+    const list = [...map.values()].filter(b => !chosen?.length || chosen.includes(b.name));
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   function accounts(tx) {
     const map = {};
     const get = (bank, acct) => map[bank + acct] || (map[bank + acct] = { bank, acct, balance: null, at: 0, in: 0, out: 0, n: 0 });
@@ -210,15 +228,14 @@
   const clean = s => String(s || "").replace(/\S+@\S+/g, "#").replace(/\d{5,}/g, "#").slice(0, 40);
 
   function db(tx, budget, catBudget, manual, stated) {
-    const locked = stated === false, known = locked ? [] : balances(tx, stated);
-    const balanceOf = a => known.find(k => k.name === bankOf(a.bank).name && (k.acct === a.acct || !a.acct));
+    const locked = stated === false;
     return {
       transactions: tx.map((t, i) => {
         const d = new Date(t.time);
         return { id: "t" + i, date: ymd(t.time), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, month: ymd(t.time).slice(0, 7), weekday: DAY[d.getDay()], amount: t.amt,
           type: t.own ? "transfer" : t.out ? "expense" : "income", payee: t.own ? "own account" : clean(t.who), category: t.cat, bank: bankOf(t.bank).name, to_bank: t.toBank ? bankOf(t.toBank).name : "", note: clean(t.note) };
       }),
-      accounts: accounts(tx).map(a => ({ bank: bankOf(a.bank).name, money_in: a.in, money_out: a.out, balance: locked ? "hidden until unlocked with the eye button in Activity" : balanceOf(a)?.balance ?? null, balance_date: !locked && balanceOf(a)?.at ? ymd(balanceOf(a).at) : null })),
+      accounts: byBank(tx, locked ? [] : stated).map(a => ({ bank: a.name, money_in: a.in, money_out: a.out, balance: locked ? "hidden until unlocked with the eye button in Activity" : a.balance, balance_date: !locked && a.at ? ymd(a.at) : null })),
       subscriptions: subscriptions(tx, manual, Date.now()).map(r => ({ payee: clean(r.who), amount: r.amt, next_expected: ymd(r.next) })),
       budgets: (budget ? [{ category: "ALL", monthly_limit: budget }] : []).concat(Object.entries(catBudget || {}).map(([category, monthly_limit]) => ({ category, monthly_limit }))),
     };
@@ -280,5 +297,5 @@
   }
 
   const banks = [...new Set(Object.values(BANKS).map(n => n[0]))].sort((a, b) => a.localeCompare(b));
-  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, due, subscriptions, balances, accounts, csv };
+  root.Logic = { banks, otherSide, placeholder, unnamed, needsDetail, reply, bankOf, SCHEMA, db, query, NAMES, categoryOf, merge, monthKey, month, trend, recurring, due, subscriptions, balances, byBank, accounts, csv };
 })(typeof window !== "undefined" ? window : globalThis);

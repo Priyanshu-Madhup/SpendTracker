@@ -63,4 +63,8 @@ const pay = { time: 5, amt: 1, out: true, bank: "Baroda", acct: "4444", balance:
 let cards = L.balances([pay], [{ bank: "Baroda", acct: "", balance: 900, at: 9 }, { bank: "SBI", acct: "2222", balance: 7, at: 1 }]);
 assert.deepStrictEqual(cards.map(c => [c.acct, c.balance]), [["4444", 900], ["2222", 7]]);
 assert.strictEqual(L.db([{ ...pay, cat: "Other", note: "", own: false }], 0, {}, [], false).accounts[0].balance.slice(0, 6), "hidden");
+const many = [{ bank: "HDFC", acct: "", balance: 1, at: 1 }, { bank: "HDFC", acct: "1111", balance: 2, at: 3 }, { bank: "HDFC", acct: "2222", balance: 3, at: 2 }, { bank: "SBI", acct: "9", balance: 4, at: 4 }];
+assert.deepStrictEqual(L.byBank([], many).map(b => [b.acct, b.balance]), [["1111", 2], ["9", 4]]);
+assert.deepStrictEqual(L.byBank([], many, ["HDFC Bank"]).map(b => b.balance), [2]);
+assert.deepStrictEqual(L.byBank([], [], ["Canara Bank"]).map(b => b.balance), [null]);
 console.log("logic ok");

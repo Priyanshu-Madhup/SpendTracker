@@ -153,9 +153,10 @@ const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.
 const EYE_OFF = EYE.replace("</svg>", '<path class="slash" d="M4 3l17 18"/></svg>');
 const exact = n => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 function bankCards() {
-  const list = L.balances(tx, stated);
+  const list = L.byBank(tx, stated, state.profile.banks);
   if (!list.length) return "";
   return `<div class="split balhead"><h2>Balances</h2><button class="bell" data-act="eye" aria-label="${revealed ? "Hide balances" : "Show balances"}" aria-pressed="${revealed}">${revealed ? EYE : EYE_OFF}</button></div>
+    ${state.profile.banks?.length ? "" : '<p class="soft total">Pick your banks in Profile to show only those.</p>'}
     <div class="banks">${list.map(a => `<div class="bankcard">${logo(a.bank) || `<span class="dot">${esc(a.name[0])}</span>`}
       <b>${esc(a.name)}</b><span class="soft">${a.acct ? "··" + esc(a.acct) : "&nbsp;"}</span>
       <em>${!revealed ? "••••••" : a.balance === null ? "–" : exact(a.balance)}</em>${revealed ? `<span class="soft">${a.balance === null ? "not in alerts yet" : "on " + date(a.at)}</span>` : ""}</div>`).join("")}</div>`;
@@ -248,9 +249,9 @@ const screens = {
       <div class="card"><div class="split"><h2>Recurring payments</h2><button class="chip" data-act="recurring">Add</button></div>${rec.map(r => `<div class="item ${r.id ? `tap" data-act="recurring" data-id="${esc(r.id)}` : ""}"><div><b>${esc(r.who)}</b><span class="soft">${r.id ? r.every + " · next " : "Expected about "}${date(r.next)}</span></div><em>${money(r.amt)}</em></div>`).join("") || '<p class="soft">Add rent, a subscription or an EMI. Payments that repeat a month apart also show up here.</p>'}</div>`;
   },
   settings() {
-    const acc = L.accounts(tx);
+    const acc = L.byBank(tx, stated, state.profile.banks);
     const sw = (k, text) => `<div class="item tap" data-act="toggle" data-k="${k}"><div><b>${text}</b></div><em>${state[k] ? "On" : "Off"}</em></div>`;
-    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(bankName(a.bank))}</b><span class="soft">${a.acct ? "··" + esc(a.acct) + " · " : ""}In ${money(a.in)} · Out ${money(a.out)}</span></div></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">Balances are in Activity, behind your fingerprint or screen lock.</p></div>
+    return `<div class="card"><h2>Accounts</h2>${acc.map(a => `<div class="item">${logo(a.bank) || `<span class="dot">${esc(a.bank[0])}</span>`}<div><b>${esc(a.name)}</b><span class="soft">${a.acct ? "··" + esc(a.acct) + " · " : ""}In ${money(a.in)} · Out ${money(a.out)}</span></div></div>`).join("") || '<p class="soft">Accounts appear with your first alert.</p>'}<p class="soft">Balances are in Activity, behind your fingerprint or screen lock.</p></div>
       <div class="card"><h2>Preferences</h2>${sw("light", "Light theme")}${sw("hide", "Hide amounts")}${sw("lock", "Lock with phone PIN or fingerprint")}
         <div class="item tap" data-act="owner"><div><b>My name on bank alerts</b><span class="soft">${esc(state.owner) || "Not set: used to spot own transfers"}</span></div></div></div>
       ${N.account && N.account() ? `<div class="card"><h2>Account</h2><p class="soft">${esc(N.account())}</p><button class="btn ghost" data-act="signOut">Sign out</button></div>` : ""}
